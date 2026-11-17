@@ -2,7 +2,7 @@
  * The activity log: what the agent and the owner did, as one-line metadata. Never page
  * content, typed text or tokens.
  */
-import { desc, lt } from 'drizzle-orm';
+import { desc, eq, lt } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { activity, type ActivityKind } from '#lib/server/db/schema/index.ts';
 
@@ -10,6 +10,9 @@ const RETENTION_DAYS = 90;
 
 export type ActivityInput = {
 	kind: ActivityKind;
+	/** The user the event belongs to (null: before sign-in, e.g. a wrong owner key) */
+	userId?: string | null;
+	machineName?: string | null;
 	action: string;
 	detail?: string;
 	outcome?: 'ok' | 'error' | 'pending' | 'blocked';
@@ -20,6 +23,8 @@ export async function record(input: ActivityInput): Promise<void> {
 	try {
 		await db.insert(activity).values({
 			kind: input.kind,
+			userId: input.userId ?? null,
+			machineName: input.machineName ?? null,
 			action: input.action,
 			detail: (input.detail ?? '').slice(0, 300),
 			outcome: input.outcome ?? 'ok',
@@ -31,8 +36,13 @@ export async function record(input: ActivityInput): Promise<void> {
 	}
 }
 
-export async function recentActivity(limit = 200) {
-	return db.select().from(activity).orderBy(desc(activity.at)).limit(limit);
+export async function recentActivity(userId: string, limit = 200) {
+	return db
+		.select()
+		.from(activity)
+		.where(eq(activity.userId, userId))
+		.orderBy(desc(activity.at))
+		.limit(limit);
 }
 
 export async function pruneActivity(): Promise<void> {

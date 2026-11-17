@@ -3,8 +3,8 @@ import { issueGrant, redeemGrant } from './grants.ts';
 
 describe('live-view grants', () => {
 	test('a grant opens one socket, once', () => {
-		const { token } = issueGrant('chat');
-		expect(redeemGrant(token)?.via).toBe('chat');
+		const { token } = issueGrant('chat', 'u1', 'm1');
+		expect(redeemGrant(token)).toMatchObject({ via: 'chat', userId: 'u1', machineId: 'm1' });
 		expect(redeemGrant(token)).toBeNull();
 	});
 
@@ -13,7 +13,7 @@ describe('live-view grants', () => {
 	});
 
 	test('expired grants are refused', () => {
-		const { token } = issueGrant('web');
+		const { token } = issueGrant('web', 'u1', 'm1');
 		const realNow = Date.now;
 		Date.now = () => realNow() + 3 * 60_000;
 		try {

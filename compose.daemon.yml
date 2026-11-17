@@ -1,6 +1,8 @@
 # Homebrowser DAEMON: the home half, for the Raspberry Pi 5 (or any Linux box, arm64/amd64).
 #
-#   cp deploy/daemon.env.example .env   # RELAY_URL and DAEMON_TOKEN from the relay
+#   cp deploy/daemon.env.example .env   # RELAY_URL and the machine's DAEMON_TOKEN (relay → Machines)
+#
+# Lighter alternative on a Pi or a Mac: the native daemon, `pnpm daemon:install` (docs/deploy.md).
 #   docker compose -f compose.daemon.yml up -d --build
 #
 # It opens NO port: it dials out to the relay over HTTPS/WSS. The browser profile (cookies,
@@ -13,7 +15,7 @@ services:
     restart: unless-stopped
     environment:
       RELAY_URL: ${RELAY_URL:?set RELAY_URL to the relay's https URL}
-      DAEMON_TOKEN: ${DAEMON_TOKEN:?set DAEMON_TOKEN (same value as on the relay)}
+      DAEMON_TOKEN: ${DAEMON_TOKEN:?set DAEMON_TOKEN (the machine token from the relay)}
       SCREEN_WIDTH: ${SCREEN_WIDTH:-1280}
       SCREEN_HEIGHT: ${SCREEN_HEIGHT:-800}
       BROWSER_LOCALE: ${BROWSER_LOCALE:-it-IT}

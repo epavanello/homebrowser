@@ -1,16 +1,20 @@
 CREATE TABLE `activity` (
 	`id` text PRIMARY KEY NOT NULL,
 	`at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	`user_id` text,
+	`machine_name` text,
 	`kind` text NOT NULL,
 	`action` text NOT NULL,
 	`detail` text DEFAULT '' NOT NULL,
 	`outcome` text DEFAULT 'ok' NOT NULL,
-	`client_name` text
+	`client_name` text,
+	FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 CREATE INDEX `activity_at_idx` ON `activity` (`at`);--> statement-breakpoint
 CREATE TABLE `approval` (
 	`id` text PRIMARY KEY NOT NULL,
+	`machine_id` text NOT NULL,
 	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
 	`expires_at` integer NOT NULL,
 	`status` text DEFAULT 'pending' NOT NULL,
@@ -23,21 +27,49 @@ CREATE TABLE `approval` (
 	`client_name` text,
 	`decided_at` integer,
 	`decided_via` text,
-	`outcome` text
+	`outcome` text,
+	FOREIGN KEY (`machine_id`) REFERENCES `machine`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE INDEX `approval_status_idx` ON `approval` (`status`,`created_at`);--> statement-breakpoint
+CREATE INDEX `approval_machine_status_idx` ON `approval` (`machine_id`,`status`,`created_at`);--> statement-breakpoint
 CREATE TABLE `handoff` (
 	`id` text PRIMARY KEY NOT NULL,
+	`machine_id` text NOT NULL,
 	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
 	`status` text DEFAULT 'open' NOT NULL,
 	`reason` text NOT NULL,
 	`client_name` text,
 	`closed_at` integer,
-	`note` text
+	`note` text,
+	FOREIGN KEY (`machine_id`) REFERENCES `machine`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE INDEX `handoff_status_idx` ON `handoff` (`status`,`created_at`);--> statement-breakpoint
+CREATE INDEX `handoff_machine_status_idx` ON `handoff` (`machine_id`,`status`,`created_at`);--> statement-breakpoint
+CREATE TABLE `machine` (
+	`id` text PRIMARY KEY NOT NULL,
+	`user_id` text NOT NULL,
+	`name` text NOT NULL,
+	`slug` text NOT NULL,
+	`token_hash` text NOT NULL,
+	`token_hint` text NOT NULL,
+	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	`last_connected_at` integer,
+	`browser` text,
+	FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `machine_user_slug_idx` ON `machine` (`user_id`,`slug`);--> statement-breakpoint
+CREATE UNIQUE INDEX `machine_token_idx` ON `machine` (`token_hash`);--> statement-breakpoint
+CREATE TABLE `mcp_active_machine` (
+	`user_id` text NOT NULL,
+	`client_id` text NOT NULL,
+	`machine_id` text NOT NULL,
+	`updated_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	PRIMARY KEY(`user_id`, `client_id`),
+	FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`machine_id`) REFERENCES `machine`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
 CREATE TABLE `account` (
 	`id` text PRIMARY KEY NOT NULL,
 	`account_id` text NOT NULL,

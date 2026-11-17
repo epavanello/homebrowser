@@ -161,6 +161,11 @@ export class DaemonLink {
 		});
 	}
 
+	/** Disconnects the daemon (machine deleted, token rotated) */
+	close(reason: string): void {
+		this.#socket?.close(4001, reason);
+	}
+
 	input(input: HumanInput): void {
 		this.#send({ t: 'input', input });
 	}

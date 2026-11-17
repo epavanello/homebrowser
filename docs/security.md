@@ -5,14 +5,16 @@
 | Rischio | Difesa |
 | --- | --- |
 | Qualcuno raggiunge casa tua | Il Pi non ascolta su nessuna porta. Il demone apre solo una WSS in uscita verso il relay. |
-| Qualcuno si spaccia per il demone | `DAEMON_TOKEN` (≥ 16 caratteri, confronto a tempo costante, upgrade rifiutato prima dell'handshake). Un nuovo demone sostituisce il vecchio e compare nel log attività. |
+| Qualcuno si spaccia per un demone | Token per macchina (`hb_` + 32 byte casuali), salvato solo come SHA-256, mostrato una volta, rigenerabile (il demone vecchio si scollega). Upgrade rifiutato prima dell'handshake. Ogni connessione finisce nel log attività. |
+| Un agente passa da una macchina all'altra da solo | La macchina di un client si sceglie nel consenso OAuth; `machine_switch` cambia solo dopo la tua conferma (dialogo o link, stato firmato e legato a utente+client). |
 | Qualcuno usa il tuo browser via MCP | OAuth 2.1 (Better Auth): DCR, PKCE S256 obbligatorio, token di 15 min legati alla risorsa `/mcp`, consenso esplicito, un solo account (passkey o chiave owner). Client scollegabili subito. |
 | Qualcuno guarda/usa la vista live | WebSocket aperta solo con un **grant monouso di 2 minuti** (hash in memoria), separato da OAuth e dai cookie: lo chiede il sito (sessione passkey) o il pannello in chat (tool app-only con il token OAuth dell'utente). |
 | Il modello paga/compra/invia da solo | La **guardia nel demone** ferma l'azione e la parcheggia; solo l'umano la sblocca (card in chat o sito). Nessun tool di approvazione per il modello. L'azione approvata è quella esatta, una volta, sulla stessa pagina. |
 | Il modello vede password e carte | Non può digitarle (bloccato → handoff). Quando le digiti tu, i valori sono **redatti** da snapshot e testo e **mascherati** negli screenshot, anche negli iframe dei provider di pagamento. |
 | Prompt injection dalle pagine | Il testo delle pagine è incorniciato come dati non fidati nei risultati dei tool e nelle istruzioni del server; ma la difesa vera è strutturale: anche un agente "convinto" da una pagina non può pagare, inviare o digitare segreti senza di te. Host bloccabili (`BLOCKED_HOSTS`). |
 | Il relay viene compromesso | Il relay non ha rotte verso la tua rete; può solo chiedere al demone azioni di browser (di nuovo filtrate dalla guardia nel demone, che il relay non controlla). Profilo senza password salvate. |
-| Furto del profilo | Il profilo contiene cookie di sessione: è un segreto. Sta in un volume sul Pi; nessuna password né carta salvata (policy gestite di Chrome). |
+| Furto del profilo | Il profilo contiene cookie di sessione: è un segreto. Sta sulla macchina (volume Docker o cartella dati dell'utente); niente password né carte salvate (preferenze del profilo; in Docker anche policy gestite di Chrome). |
+| Demone nativo | Chrome gira con il tuo utente e può leggere i tuoi file; i download sono annullati. Per isolarlo: utente dedicato o Docker (`docs/deploy.md`). |
 
 ## `APPROVALS_IN_CHAT`: quando metterlo a `false`
 

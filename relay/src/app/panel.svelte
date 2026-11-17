@@ -7,22 +7,26 @@
 	let { app }: { app: App } = $props();
 
 	let siteUrl = $state('');
+	let machine = $state<{ name: string; slug: string } | null>(null);
 
 	async function getSocketUrl(): Promise<string> {
 		const result = await app.callServerTool({ name: 'live_session', arguments: {} });
-		const data = result.structuredContent as { socketUrl?: string; origin?: string } | undefined;
+		const data = result.structuredContent as
+			{ socketUrl?: string; origin?: string; machine?: { name: string; slug: string } } | undefined;
 		if (result.isError || !data?.socketUrl)
 			throw new Error('The relay did not open a live session.');
 		siteUrl = data.origin ?? siteUrl;
+		machine = data.machine ?? machine;
 		return data.socketUrl;
 	}
 
-	const openSite = () => siteUrl && app.openLink({ url: `${siteUrl}/live` });
+	const openSite = () =>
+		siteUrl && machine && app.openLink({ url: `${siteUrl}/m/${machine.slug}/live` });
 </script>
 
 <div class="flex flex-col">
 	<div class="flex items-center justify-between gap-2 px-2 pt-2 text-xs text-muted-foreground">
-		<span class="font-medium text-foreground">Home browser · live</span>
+		<span class="font-medium text-foreground">{machine?.name ?? 'Home browser'} · live</span>
 		{#if siteUrl}
 			<Button variant="ghost" size="xs" icon={ExternalLink} onclick={openSite}
 				>Open full screen</Button

@@ -5,13 +5,70 @@
  *   2. OAuth: dynamic client registration, PKCE authorization through the consent page, token;
  *   3. MCP: initialize, tools/list, and (with a daemon) navigate + snapshot + a guarded click.
  *
- *   RELAY=http://localhost:5173 SETUP_TOKEN=… BROWSER_PATH=/opt/google/chrome/chrome \
- *     node scripts/smoke.ts
+ *   RELAY=http://localhost:5173 SETUP_TOKEN=… node scripts/smoke.ts
  *
- * Drives a local Chrome (headless) for the browser steps; prints what it checked.
+ * It creates two machines in the relay ("Casa", "Ufficio"), starts a NATIVE daemon for "Casa"
+ * with its token (Xvfb on Linux), serves a fake checkout page itself, and checks machine
+ * switching (the consent link, the Settings page). HOST_DIR: a build of relay/scripts/app-host
+ * to also test the chat panel (MCP App). Drives a local Chrome (headless) for the owner's side.
  */
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
 import { chromium } from 'patchright';
+
+const FIXTURE_HTML = `<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><title>Checkout treno</title>
+<style>body{font-family:sans-serif;margin:40px}button,input{font-size:18px;margin:6px;padding:8px}</style></head>
+<body>
+<h1>Il tuo viaggio</h1>
+<p>Roma Termini → Milano Centrale, 9:00 — Frecciarossa 9512 — <strong>48,90 €</strong></p>
+<form id="search" onsubmit="event.preventDefault();document.getElementById('out').textContent='Cercato: '+this.q.value">
+  <input name="q" placeholder="Cerca destinazione"><button type="submit">Cerca</button>
+</form>
+<form id="login" onsubmit="event.preventDefault()">
+  <input name="user" placeholder="Email"><input type="password" name="pw" placeholder="Password">
+</form>
+<button id="pay" onclick="document.getElementById('out').textContent='PAGATO'">Paga 48,90 €</button>
+<a href="#more" onclick="document.getElementById('out').textContent='Dettagli aperti'">Dettagli tariffa</a>
+<p id="out">Nessuna azione</p>
+</body></html>`;
+
+/** The fixture page and (HOST_DIR) the MCP Apps test host, on a free local port */
+const HOST_DIR = process.env.HOST_DIR ?? '';
+const fixtureServer = createServer((request, response) => {
+	const path = (request.url ?? '/').split('?')[0]!;
+	if (path === '/checkout.html') {
+		response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+		return response.end(FIXTURE_HTML);
+	}
+	if (HOST_DIR && path.startsWith('/host/')) {
+		const file = resolve(HOST_DIR, `.${path.slice('/host'.length)}`);
+		try {
+			const types: Record<string, string> = {
+				'.html': 'text/html',
+				'.js': 'text/javascript',
+				'.css': 'text/css'
+			};
+			const body = readFileSync(file);
+			response.writeHead(200, {
+				'Content-Type': types[extname(file)] ?? 'application/octet-stream'
+			});
+			return response.end(body);
+		} catch {
+			// falls through to 404
+		}
+	}
+	response.writeHead(404).end();
+});
+await new Promise<void>((done) => fixtureServer.listen(0, '127.0.0.1', done));
+const FIXTURE_ORIGIN = `http://127.0.0.1:${(fixtureServer.address() as AddressInfo).port}`;
+process.env.FIXTURE ??= `${FIXTURE_ORIGIN}/checkout.html`;
+if (HOST_DIR) process.env.HOST_URL ??= `${FIXTURE_ORIGIN}/host/index.html`;
 
 const RELAY = (process.env.RELAY ?? 'http://localhost:5173').replace(/\/$/, '');
 const KEY = process.env.SETUP_TOKEN ?? '';
@@ -49,6 +106,50 @@ await page.waitForURL(
 );
 step(`signed in, now on ${new URL(page.url()).pathname}`);
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings.png` });
+
+// 1b. Machines: two of them, a native daemon for the first
+async function addMachine(name: string): Promise<string> {
+	await page.goto(`${RELAY}/machines`);
+	await page.getByRole('button', { name: 'Add machine' }).click();
+	await page.getByLabel('Name').fill(name);
+	await page.getByRole('button', { name: 'Create and show its token' }).click();
+	const env = await page.locator('[data-slot=token-reveal] pre').textContent();
+	const token = /DAEMON_TOKEN=(hb_\S+)/.exec(env ?? '')?.[1];
+	assert(token, `token shown once for ${name}`);
+	return token;
+}
+const homeToken = await addMachine('Casa');
+await addMachine('Ufficio');
+if (SHOTS) await page.screenshot({ path: `${SHOTS}/machines.png`, fullPage: true });
+step('machines "Casa" and "Ufficio" created, tokens shown once');
+
+let daemon: ChildProcess | null = null;
+const profile = mkdtempSync(join(tmpdir(), 'hb-smoke-profile-'));
+if (process.env.START_DAEMON !== 'false') {
+	daemon = spawn(process.execPath, ['src/main.ts'], {
+		cwd: resolve(import.meta.dirname, '..'),
+		env: {
+			...process.env,
+			RELAY_URL: RELAY,
+			DAEMON_TOKEN: homeToken,
+			PROFILE_DIR: profile,
+			HOME_URL: 'about:blank'
+		},
+		stdio: ['ignore', 'inherit', 'inherit']
+	});
+	// Never leave a browser behind, whatever happens to the test
+	process.on('exit', () => daemon?.kill('SIGTERM'));
+	process.on('uncaughtException', (error) => {
+		console.error(error);
+		process.exit(1);
+	});
+	const started = Date.now();
+	while ((await (await fetch(`${RELAY}/health`)).json()).daemonsOnline < 1) {
+		assert(Date.now() - started < 180_000, 'the native daemon connects');
+		await new Promise((done) => setTimeout(done, 1000));
+	}
+	step(`native daemon for "Casa" online in ${Math.round((Date.now() - started) / 1000)} s`);
+}
 
 // 2. OAuth: discovery, DCR, PKCE through the consent page
 const metadata = await (await fetch(`${RELAY}/.well-known/oauth-authorization-server`)).json();
@@ -176,7 +277,7 @@ assert(resource2.contents[0].mimeType === 'text/html;profile=mcp-app', 'MCP App 
 step(`MCP App resource: ${Math.round(resource2.contents[0].text.length / 1024)} KB`);
 
 const status = await (await fetch(`${RELAY}/health`)).json();
-if (status.daemon !== 'online') {
+if (status.daemonsOnline < 1) {
 	step('daemon offline: skipping browser steps');
 } else {
 	const fixture = `data:text/html,${encodeURIComponent(
@@ -187,7 +288,8 @@ if (status.daemon !== 'online') {
 		opened.text.includes('Example Domain'),
 		`navigate shows the page: ${opened.text.slice(0, 300)}`
 	);
-	step('navigate example.com: snapshot ok');
+	assert(opened.text.startsWith('Machine: Casa (casa)'), 'every result names the active machine');
+	step('navigate example.com: snapshot ok, result names machine Casa');
 
 	// data: URLs are refused by the guard: serve the fixture from example.com's tab via typing
 	const refused = await callText('browser_navigate', { url: fixture });
@@ -199,14 +301,16 @@ if (status.daemon !== 'online') {
 	step('read ok');
 
 	const shot = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} });
-	assert(shot.content[0].type === 'image', 'screenshot is an image');
-	step(`screenshot ok (${Math.round(shot.content[0].data.length / 1024)} KB base64)`);
+	const image = shot.content.find((item: { type: string }) => item.type === 'image');
+	assert(image, 'screenshot is an image');
+	step(`screenshot ok (${Math.round(image.data.length / 1024)} KB base64)`);
 
 	const tabs = await callText('browser_tabs', { action: 'list' });
 	step(`tabs: ${tabs.text.split('\n').slice(0, 3).join(' | ')}`);
 
 	const FIXTURE = process.env.FIXTURE;
 	if (FIXTURE) await guardFlows(FIXTURE);
+	await machineFlows();
 }
 
 /**
@@ -240,7 +344,7 @@ async function panelFlows(hostUrl: string) {
 		() => (window as unknown as { hostReady?: boolean }).hostReady === true
 	);
 	const panel = hostPage.frameLocator('#app');
-	await panel.getByText('Home browser · live').waitFor();
+	await panel.getByText('Casa · live').waitFor();
 	const started = Date.now();
 	await panel.locator('[title^="Connected"]').waitFor();
 	step(`panel got the live state in ${Date.now() - started} ms`);
@@ -249,6 +353,8 @@ async function panelFlows(hostUrl: string) {
 	step('MCP App panel: handshake, app-only live_session, WebSocket from the sandboxed iframe');
 
 	if (process.env.FIXTURE) {
+		// The owner typed in the live view a few seconds ago: the agent waits out that window
+		await new Promise((done) => setTimeout(done, 9000));
 		const opened = await callText('browser_navigate', { url: process.env.FIXTURE });
 		const pay = await callText('browser_click', {
 			ref: refOf(opened.text, /button "Paga 48,90 €"/),
@@ -350,7 +456,7 @@ async function guardFlows(fixture: string) {
 
 	// Handoff: the owner logs in from the live view, typing with the real keyboard, then hands back
 	const handoff = callText('browser_handoff', { reason: 'Log in with your password' });
-	await page.goto(`${RELAY}/live`);
+	await page.goto(`${RELAY}/m/casa/live`);
 	await page.getByText('Your turn: Log in with your password').waitFor();
 	const blocked = await callText('browser_click', {
 		ref: refOf(again.text, /link "Dettagli tariffa"/)
@@ -392,13 +498,65 @@ async function guardFlows(fixture: string) {
 if (process.env.HOST_URL) await panelFlows(process.env.HOST_URL);
 
 // The live page renders for the owner
-await page.goto(`${RELAY}/live`);
+await page.goto(`${RELAY}/m/casa/live`);
 await page.waitForTimeout(4000);
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/live.png` });
 await page.goto(`${RELAY}/`);
 await page.waitForTimeout(2000);
-if (SHOTS) await page.screenshot({ path: `${SHOTS}/overview.png` });
-step('live and overview pages rendered');
+if (SHOTS) await page.screenshot({ path: `${SHOTS}/machines-after.png`, fullPage: true });
+step('live and machines pages rendered');
 
 await browser.close();
+daemon?.kill('SIGTERM');
+fixtureServer.close();
+await new Promise((done) => setTimeout(done, 1500));
+rmSync(profile, { recursive: true, force: true });
 console.log('\nSMOKE OK');
+process.exit(0);
+
+/**
+ * Toolkien's workspace switch, for machines: the agent asks, the owner confirms (here through
+ * the link, the path of 2025-era clients like Claude today); the owner can also pick the
+ * machine of a client in Settings.
+ */
+async function machineFlows() {
+	const listed = await callText('machine_list');
+	assert(
+		listed.text.includes('Active machine: Casa (casa)') &&
+			/Ufficio \(ufficio\): offline/.test(listed.text),
+		`machine_list: ${listed.text}`
+	);
+	step('machine_list: Casa active and online, Ufficio offline');
+
+	const asked = await callText('machine_switch', { machine: 'ufficio' });
+	const link = /(https?:\/\/\S+\/consent\?switch=[\w-]+)/.exec(asked.text)?.[1];
+	assert(
+		link && asked.text.includes('pending_confirmation'),
+		`switch asks for confirmation: ${asked.text}`
+	);
+	const unchanged = await callText('machine_list');
+	assert(
+		unchanged.text.includes('Active machine: Casa'),
+		'nothing changes before the owner confirms'
+	);
+	await page.goto(link);
+	if (SHOTS) await page.screenshot({ path: `${SHOTS}/switch.png` });
+	await page.getByRole('button', { name: 'Switch to Ufficio' }).click();
+	await page.getByText('Switched to Ufficio').waitFor();
+	const switched = await callText('machine_list');
+	assert(switched.text.includes('Active machine: Ufficio (ufficio)'), `switched: ${switched.text}`);
+	const offline = await callText('browser_snapshot');
+	assert(
+		offline.isError && offline.text.startsWith('Machine: Ufficio') && /offline/i.test(offline.text),
+		`tools now drive Ufficio: ${offline.text}`
+	);
+	step('machine_switch: owner confirmed on the link, tools now drive Ufficio (offline)');
+
+	await page.goto(`${RELAY}/settings`);
+	const select = page.getByLabel('Machine used by Smoke test');
+	await select.selectOption({ label: 'Casa' });
+	await page.getByText('Machine changed').waitFor();
+	const back = await callText('machine_list');
+	assert(back.text.includes('Active machine: Casa (casa)'), `back on Casa: ${back.text}`);
+	step('Settings: the owner moved the client back to Casa');
+}

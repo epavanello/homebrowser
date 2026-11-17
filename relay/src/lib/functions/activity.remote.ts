@@ -4,9 +4,9 @@ import { requireUser } from '#lib/server/guards.ts';
 import { nextChange } from '#lib/server/watch.ts';
 
 export const watchActivity = query.live(async function* () {
-	requireUser();
+	const user = requireUser();
 	while (true) {
-		yield await recentActivity(300);
+		yield await recentActivity(user.id, 300);
 		await nextChange(15_000);
 	}
 });

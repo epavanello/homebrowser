@@ -1,5 +1,56 @@
-import { index, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { createdAt, id, json, timestamp } from './columns.ts';
+import { index, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { user } from './auth.ts';
+import { createdAt, id, json, timestamp, updatedAt } from './columns.ts';
+
+/**
+ * A home browser: one daemon (a Raspberry Pi, a Mac, …) the user connected. Like Toolkien's
+ * workspaces for MCP clients: each client works on one machine at a time (`mcpActiveMachine`).
+ * The daemon authenticates with the machine token, stored hashed (shown once).
+ */
+export const machine = sqliteTable(
+	'machine',
+	{
+		id: id(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		/** URL and tool identifier, unique per user (`casa`, `ufficio`) */
+		slug: text('slug').notNull(),
+		/** SHA-256 of the daemon token (base64url) */
+		tokenHash: text('token_hash').notNull(),
+		/** Last 4 characters, to recognise a token without storing it */
+		tokenHint: text('token_hint').notNull(),
+		createdAt: createdAt(),
+		lastConnectedAt: timestamp('last_connected_at'),
+		/** Browser version reported by the daemon on its last connection */
+		browser: text('browser')
+	},
+	(table) => [
+		uniqueIndex('machine_user_slug_idx').on(table.userId, table.slug),
+		uniqueIndex('machine_token_idx').on(table.tokenHash)
+	]
+);
+
+/**
+ * Active machine of one MCP client for one user (Toolkien's `mcp_active_workspace`): chosen on
+ * the consent screen, changed only by `machine_switch` after the human confirms, or by the
+ * human on the Settings page. Missing row = the user's first machine.
+ */
+export const mcpActiveMachine = sqliteTable(
+	'mcp_active_machine',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		clientId: text('client_id').notNull(),
+		machineId: text('machine_id')
+			.notNull()
+			.references(() => machine.id, { onDelete: 'cascade' }),
+		updatedAt: updatedAt()
+	},
+	(table) => [primaryKey({ columns: [table.userId, table.clientId] })]
+);
 
 export const APPROVAL_STATUSES = [
 	'pending',
@@ -19,6 +70,9 @@ export const approval = sqliteTable(
 	'approval',
 	{
 		id: id(),
+		machineId: text('machine_id')
+			.notNull()
+			.references(() => machine.id, { onDelete: 'cascade' }),
 		createdAt: createdAt(),
 		expiresAt: timestamp('expires_at').notNull(),
 		status: text('status', { enum: APPROVAL_STATUSES }).notNull().default('pending'),
@@ -36,7 +90,9 @@ export const approval = sqliteTable(
 		/** Outcome note for the agent, never page content */
 		outcome: text('outcome')
 	},
-	(table) => [index('approval_status_idx').on(table.status, table.createdAt)]
+	(table) => [
+		index('approval_machine_status_idx').on(table.machineId, table.status, table.createdAt)
+	]
 );
 
 export const HANDOFF_STATUSES = ['open', 'done', 'cancelled', 'expired'] as const;
@@ -47,6 +103,9 @@ export const handoff = sqliteTable(
 	'handoff',
 	{
 		id: id(),
+		machineId: text('machine_id')
+			.notNull()
+			.references(() => machine.id, { onDelete: 'cascade' }),
 		createdAt: createdAt(),
 		status: text('status', { enum: HANDOFF_STATUSES }).notNull().default('open'),
 		reason: text('reason').notNull(),
@@ -55,10 +114,20 @@ export const handoff = sqliteTable(
 		/** What the owner wrote back when handing control back */
 		note: text('note')
 	},
-	(table) => [index('handoff_status_idx').on(table.status, table.createdAt)]
+	(table) => [
+		index('handoff_machine_status_idx').on(table.machineId, table.status, table.createdAt)
+	]
 );
 
-export const ACTIVITY_KINDS = ['tool', 'approval', 'handoff', 'daemon', 'viewer', 'auth'] as const;
+export const ACTIVITY_KINDS = [
+	'tool',
+	'machine',
+	'approval',
+	'handoff',
+	'daemon',
+	'viewer',
+	'auth'
+] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
 /** Append-only activity log: who did what, never page content or typed text */
@@ -67,6 +136,10 @@ export const activity = sqliteTable(
 	{
 		id: id(),
 		at: createdAt('at'),
+		/** Owner of the event (activity is per user) */
+		userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+		/** Machine name at the time, when the event concerns one */
+		machineName: text('machine_name'),
 		kind: text('kind', { enum: ACTIVITY_KINDS }).notNull(),
 		/** e.g. `browser_click`, `approved`, `connected` */
 		action: text('action').notNull(),

@@ -1,28 +1,35 @@
-import { DAEMON_TOKEN, ORIGIN } from '$app/env/private';
+import { ORIGIN } from '$app/env/private';
 import { command, getRequestEvent, query } from '$app/server';
 import { z } from 'zod';
 import { auth } from '#lib/server/auth.ts';
 import { disconnectClient, listClients } from '#lib/server/clients.ts';
 import { requireUser } from '#lib/server/guards.ts';
+import { getActiveMachine, listMachines } from '#lib/server/machines.ts';
+import { applySwitch } from '#lib/server/mcp/index.ts';
 
 export const getSettings = query(async () => {
 	const user = requireUser();
 	const { request } = getRequestEvent();
-	const [passkeys, clients] = await Promise.all([
+	const [passkeys, clients, machines] = await Promise.all([
 		auth.api.listPasskeys({ headers: request.headers }),
-		listClients(user.id)
+		listClients(user.id),
+		listMachines(user.id)
 	]);
 	return {
 		email: user.email,
 		mcpUrl: `${ORIGIN}/mcp`,
-		relayUrl: ORIGIN,
-		daemonTokenSet: Boolean(DAEMON_TOKEN && DAEMON_TOKEN.length >= 16),
 		passkeys: passkeys.map((key) => ({
 			id: key.id,
 			name: key.name ?? 'Passkey',
 			createdAt: key.createdAt ? new Date(key.createdAt) : null
 		})),
-		clients
+		machines: machines.map((item) => ({ value: item.id, label: item.name })),
+		clients: await Promise.all(
+			clients.map(async (client) => ({
+				...client,
+				machineId: (await getActiveMachine(user.id, client.clientId))?.id ?? null
+			}))
+		)
 	};
 });
 
@@ -38,3 +45,17 @@ export const disconnect = command(z.string().max(500), async (clientId) => {
 	await disconnectClient(user.id, clientId);
 	void getSettings().refresh();
 });
+
+/** The human picks the machine a client uses (no confirmation needed: it is the human) */
+export const setClientMachine = command(
+	z.object({
+		clientId: z.string().max(500),
+		clientName: z.string().max(200),
+		machineId: z.string().max(64)
+	}),
+	async ({ clientId, clientName, machineId }) => {
+		const user = requireUser();
+		await applySwitch({ userId: user.id, clientId, clientName }, machineId, 'settings');
+		void getSettings().refresh();
+	}
+);

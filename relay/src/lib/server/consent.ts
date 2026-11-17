@@ -10,6 +10,7 @@ import { record } from '#lib/server/activity.ts';
 import { auth } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
 import { oauthClient } from '#lib/server/db/schema/index.ts';
+import { applySwitch } from '#lib/server/mcp/index.ts';
 
 export async function verifiedQuery(query: string): Promise<URLSearchParams> {
 	const { secret } = await auth.$context;
@@ -39,8 +40,28 @@ export function redirectOrigin(query: URLSearchParams): string | null {
 	}
 }
 
-export async function decideConsent(request: Request, oauthQuery: string, accept: boolean) {
+/**
+ * Allows or denies the client. On "Allow" the chosen machine becomes the client's active one
+ * before the code is issued, so its first request already lands there.
+ */
+export async function decideConsent(input: {
+	request: Request;
+	userId: string;
+	oauthQuery: string;
+	accept: boolean;
+	machineId: string | null;
+}) {
+	const { request, oauthQuery, accept } = input;
 	const query = await verifiedQuery(oauthQuery);
+	const clientId = query.get('client_id') ?? '';
+	if (accept && input.machineId) {
+		const client = await describeClient(clientId);
+		await applySwitch(
+			{ userId: input.userId, clientId, clientName: client.name },
+			input.machineId,
+			'consent'
+		);
+	}
 	const result = (await auth.api.oauth2Consent({
 		body: { accept, oauth_query: oauthQuery },
 		headers: request.headers
@@ -48,7 +69,8 @@ export async function decideConsent(request: Request, oauthQuery: string, accept
 	await record({
 		kind: 'auth',
 		action: accept ? 'client_connected' : 'client_denied',
-		detail: query.get('client_id') ?? ''
+		detail: clientId,
+		userId: input.userId
 	});
 	return result;
 }

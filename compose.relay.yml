@@ -2,14 +2,14 @@
 #
 #   Coolify: New resource → Docker Compose (this repo, file `compose.relay.yml`). Coolify fills
 #   the SERVICE_* variables itself: a domain with HTTPS for the relay and random secrets. Open
-#   the resource's Environment Variables to read DAEMON_TOKEN (for the Pi) and SETUP_TOKEN
-#   (your owner key). See docs/deploy.md.
+#   the resource's Environment Variables to read SETUP_TOKEN (your owner key). Daemon tokens
+#   are per machine, created in the relay's Machines page. See docs/deploy.md.
 #
 #   Plain Docker (any VPS with a reverse proxy doing TLS):
 #     cp deploy/relay.env.example .env   # fill it
 #     docker compose -f compose.relay.yml up -d --build
 #
-# Only this container is public. It opens no connection towards your home: the Pi dials in.
+# Only this container is public. It opens no connection towards your machines: they dial in.
 
 services:
   relay:
@@ -22,7 +22,6 @@ services:
       SERVICE_URL_RELAY_3000:
       ORIGIN: ${ORIGIN:-${SERVICE_URL_RELAY_3000:?set ORIGIN to the public https URL of the relay}}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-${SERVICE_BASE64_64_AUTHSECRET:?set BETTER_AUTH_SECRET}}
-      DAEMON_TOKEN: ${DAEMON_TOKEN:-${SERVICE_HEX_64_DAEMONTOKEN:?set DAEMON_TOKEN}}
       SETUP_TOKEN: ${SETUP_TOKEN:-${SERVICE_PASSWORD_OWNERKEY:?set SETUP_TOKEN}}
       OWNER_EMAIL: ${OWNER_EMAIL:-owner@homebrowser.local}
       APPROVALS_IN_CHAT: ${APPROVALS_IN_CHAT:-true}

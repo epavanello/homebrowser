@@ -9,11 +9,12 @@ import { and, desc, eq, lt } from 'drizzle-orm';
 import type { ActionReview, ActResult } from 'protocol';
 import { record } from '#lib/server/activity.ts';
 import { db } from '#lib/server/db/index.ts';
-import { approval, type ApprovalStatus } from '#lib/server/db/schema/index.ts';
-import { bus, daemon, notifyChanged } from '#lib/server/hub/core.ts';
+import { approval, machine, type ApprovalStatus } from '#lib/server/db/schema/index.ts';
+import { bus, daemonFor, notifyChanged } from '#lib/server/hub/core.ts';
 
 export type ApprovalView = {
 	id: string;
+	machineId: string;
 	status: ApprovalStatus;
 	summary: string;
 	reasons: string[];
@@ -44,6 +45,7 @@ function toView(row: typeof approval.$inferSelect): ApprovalView {
 	const shot = row.status === 'pending' ? memory.shots.get(row.id) : undefined;
 	return {
 		id: row.id,
+		machineId: row.machineId,
 		status: row.status,
 		summary: row.summary,
 		reasons: row.reasons,
@@ -61,6 +63,9 @@ function toView(row: typeof approval.$inferSelect): ApprovalView {
 }
 
 export async function createApproval(input: {
+	machineId: string;
+	machineName: string;
+	userId: string;
 	pendingId: string;
 	review: ActionReview;
 	intent: string | null;
@@ -69,6 +74,7 @@ export async function createApproval(input: {
 	const [row] = await db
 		.insert(approval)
 		.values({
+			machineId: input.machineId,
 			pendingId: input.pendingId,
 			summary: input.review.summary.slice(0, 300),
 			reasons: input.review.reasons.slice(0, 10),
@@ -85,35 +91,64 @@ export async function createApproval(input: {
 		action: 'requested',
 		detail: input.review.summary,
 		outcome: 'pending',
-		clientName: input.clientName
+		clientName: input.clientName,
+		userId: input.userId,
+		machineName: input.machineName
 	});
-	notifyChanged();
+	notifyChanged(input.machineId);
 	return toView(row!);
 }
 
-export async function getApproval(id: string): Promise<ApprovalView | null> {
+/** The approval if it exists and belongs to one of the user's machines */
+export async function getApproval(userId: string, id: string): Promise<ApprovalView | null> {
 	await expireOld();
+	const [row] = await db
+		.select({ approval })
+		.from(approval)
+		.innerJoin(machine, eq(machine.id, approval.machineId))
+		.where(and(eq(approval.id, id), eq(machine.userId, userId)))
+		.limit(1);
+	return row ? toView(row.approval) : null;
+}
+
+async function getById(id: string): Promise<ApprovalView | null> {
 	const [row] = await db.select().from(approval).where(eq(approval.id, id)).limit(1);
 	return row ? toView(row) : null;
 }
 
-export async function listApprovals(limit = 50): Promise<ApprovalView[]> {
+/** The user's approvals across machines, newest first, with the machine name */
+export async function listApprovals(userId: string, limit = 50) {
 	await expireOld();
-	const rows = await db.select().from(approval).orderBy(desc(approval.createdAt)).limit(limit);
-	return rows.map(toView);
+	const rows = await db
+		.select({ approval, machineName: machine.name })
+		.from(approval)
+		.innerJoin(machine, eq(machine.id, approval.machineId))
+		.where(eq(machine.userId, userId))
+		.orderBy(desc(approval.createdAt))
+		.limit(limit);
+	return rows.map((row) => ({ ...toView(row.approval), machineName: row.machineName }));
 }
 
-export async function pendingApprovals(): Promise<ApprovalView[]> {
-	return (await listApprovals(20)).filter((item) => item.status === 'pending');
+export async function pendingApprovals(machineId: string): Promise<ApprovalView[]> {
+	await expireOld();
+	const rows = await db
+		.select()
+		.from(approval)
+		.where(and(eq(approval.machineId, machineId), eq(approval.status, 'pending')))
+		.orderBy(desc(approval.createdAt))
+		.limit(20);
+	return rows.map(toView);
 }
 
 /** The owner's decision. Approving runs the parked action in the daemon right away. */
 export async function decideApproval(input: {
+	userId: string;
 	id: string;
 	approve: boolean;
 	via: 'chat' | 'web';
 }): Promise<ApprovalView> {
-	await expireOld();
+	const owned = await getApproval(input.userId, input.id);
+	if (!owned) throw new Error('Approval not found');
 	// Claim the row atomically: two viewers clicking at once cannot both run the action
 	const [claimed] = await db
 		.update(approval)
@@ -124,13 +159,10 @@ export async function decideApproval(input: {
 		})
 		.where(and(eq(approval.id, input.id), eq(approval.status, 'pending')))
 		.returning();
-	if (!claimed) {
-		const current = await getApproval(input.id);
-		if (!current) throw new Error('Approval not found');
-		return current;
-	}
+	if (!claimed) return (await getById(input.id))!;
+	const daemon = daemonFor(claimed.machineId);
 	memory.shots.delete(claimed.id);
-	notifyChanged();
+	notifyChanged(claimed.machineId);
 
 	if (!input.approve) {
 		await daemon.call('discard', { pendingId: claimed.pendingId }).catch(() => {});
@@ -138,16 +170,18 @@ export async function decideApproval(input: {
 			kind: 'approval',
 			action: 'rejected',
 			detail: claimed.summary,
-			outcome: 'blocked'
+			outcome: 'blocked',
+			userId: input.userId
 		});
 		bus.emit(`approval:${claimed.id}`);
-		return (await getApproval(claimed.id))!;
+		return (await getById(claimed.id))!;
 	}
 
 	await record({
 		kind: 'approval',
 		action: 'approved',
-		detail: `${claimed.summary} (${input.via})`
+		detail: `${claimed.summary} (${input.via})`,
+		userId: input.userId
 	});
 	let status: ApprovalStatus = 'done';
 	let outcome = 'The approved action ran.';
@@ -163,9 +197,9 @@ export async function decideApproval(input: {
 		outcome = cause instanceof Error ? cause.message : 'The action failed.';
 	}
 	await db.update(approval).set({ status, outcome }).where(eq(approval.id, claimed.id));
-	notifyChanged();
+	notifyChanged(claimed.machineId);
 	bus.emit(`approval:${claimed.id}`);
-	return (await getApproval(claimed.id))!;
+	return (await getById(claimed.id))!;
 }
 
 /** The result of an approved action, once (the agent collects it) */
@@ -176,10 +210,14 @@ export function takeResult(id: string): ActResult | null {
 }
 
 /** Waits until the approval leaves `pending`/`approved` (running) or the timeout passes */
-export async function waitForApproval(id: string, timeoutMs: number): Promise<ApprovalView | null> {
+export async function waitForApproval(
+	userId: string,
+	id: string,
+	timeoutMs: number
+): Promise<ApprovalView | null> {
 	const settled = (view: ApprovalView | null) =>
 		!view || (view.status !== 'pending' && view.status !== 'approved');
-	const first = await getApproval(id);
+	const first = await getApproval(userId, id);
 	if (settled(first)) return first;
 	await new Promise<void>((resolve) => {
 		const timer = setTimeout(
@@ -193,7 +231,7 @@ export async function waitForApproval(id: string, timeoutMs: number): Promise<Ap
 		}
 		bus.on(`approval:${id}`, done);
 	});
-	return getApproval(id);
+	return getApproval(userId, id);
 }
 
 async function expireOld(): Promise<void> {
@@ -201,11 +239,13 @@ async function expireOld(): Promise<void> {
 		.update(approval)
 		.set({ status: 'expired', decidedAt: new Date() })
 		.where(and(eq(approval.status, 'pending'), lt(approval.expiresAt, new Date())))
-		.returning({ id: approval.id, pendingId: approval.pendingId });
+		.returning({ id: approval.id, pendingId: approval.pendingId, machineId: approval.machineId });
 	for (const row of expired) {
 		memory.shots.delete(row.id);
-		await daemon.call('discard', { pendingId: row.pendingId }).catch(() => {});
+		await daemonFor(row.machineId)
+			.call('discard', { pendingId: row.pendingId })
+			.catch(() => {});
 		bus.emit(`approval:${row.id}`);
+		notifyChanged(row.machineId);
 	}
-	if (expired.length) notifyChanged();
 }

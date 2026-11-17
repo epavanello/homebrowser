@@ -26,6 +26,7 @@
 									><RelativeTime value={approval.createdAt} interactive={false} /></span
 								>
 								<span class="min-w-0 flex-1 truncate font-medium">{approval.summary}</span>
+								<span class="text-xs text-muted-foreground">{approval.machineName}</span>
 								<StatusBadge status={approval.status} />
 							</a>
 						</li>

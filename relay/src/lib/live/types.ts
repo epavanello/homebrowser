@@ -6,6 +6,7 @@ import type { ActionReview, BrowserState, HumanInput } from 'protocol';
 
 export type LiveApproval = {
 	id: string;
+	machineId: string;
 	status: 'pending' | 'approved' | 'rejected' | 'expired' | 'done' | 'failed';
 	summary: string;
 	reasons: string[];
@@ -22,6 +23,7 @@ export type LiveApproval = {
 
 export type LiveHandoff = {
 	id: string;
+	machineId: string;
 	status: 'open' | 'done' | 'cancelled' | 'expired';
 	reason: string;
 	clientName: string | null;
@@ -32,6 +34,8 @@ export type LiveHandoff = {
 export type LiveState = {
 	type: 'state';
 	via: 'chat' | 'web';
+	/** The machine this viewer watches */
+	machine: { id: string; name: string; slug: string };
 	daemon: { online: boolean; browser: string | null };
 	browser: BrowserState | null;
 	approvals: LiveApproval[];

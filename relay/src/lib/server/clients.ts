@@ -70,5 +70,5 @@ export async function disconnectClient(userId: string, clientId: string): Promis
 			.set({ revoked: now })
 			.where(and(eq(oauthAccessToken.userId, userId), eq(oauthAccessToken.clientId, clientId)))
 	]);
-	await record({ kind: 'auth', action: 'client_disconnected', detail: clientId });
+	await record({ kind: 'auth', action: 'client_disconnected', detail: clientId, userId });
 }

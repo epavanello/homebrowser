@@ -16,7 +16,13 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { attempt } from '#lib/core/attempt.ts';
 	import { signOut } from '#lib/functions/auth.remote.ts';
-	import { disconnect, getSettings, removePasskey } from '#lib/functions/settings.remote.ts';
+	import {
+		disconnect,
+		getSettings,
+		removePasskey,
+		setClientMachine
+	} from '#lib/functions/settings.remote.ts';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 
 	const welcome = $derived(page.url.searchParams.has('welcome'));
 
@@ -78,7 +84,7 @@
 
 		<Section
 			title="Connected clients"
-			description="MCP clients you allowed. Disconnecting stops them at once."
+			description="MCP clients you allowed, and the machine each one drives. Disconnecting stops them at once."
 		>
 			{#if settings.clients.length === 0}
 				<p class="text-sm text-muted-foreground">
@@ -87,8 +93,27 @@
 			{:else}
 				<ul class="divide-y text-sm">
 					{#each settings.clients as client (client.clientId)}
-						<li class="flex items-center gap-3 py-2">
-							<span class="flex-1 font-medium">{client.name}</span>
+						<li class="flex flex-wrap items-center gap-3 py-2">
+							<span class="min-w-32 flex-1 font-medium">{client.name}</span>
+							{#if settings.machines.length > 0}
+								<NativeSelect.Root
+									aria-label="Machine used by {client.name}"
+									value={client.machineId ?? ''}
+									onchange={(event) =>
+										attempt(
+											setClientMachine({
+												clientId: client.clientId,
+												clientName: client.name,
+												machineId: event.currentTarget.value
+											}),
+											'Machine changed'
+										)}
+								>
+									{#each settings.machines as item (item.value)}
+										<NativeSelect.Option value={item.value}>{item.label}</NativeSelect.Option>
+									{/each}
+								</NativeSelect.Root>
+							{/if}
 							<span class="text-xs text-muted-foreground"
 								><RelativeTime value={client.connectedAt} /></span
 							>
@@ -109,9 +134,7 @@
 			<KeyValueList
 				items={[
 					{ label: 'Owner', value: settings.email },
-					{ label: 'MCP URL', value: settings.mcpUrl, type: 'mono', copy: true },
-					{ label: 'Daemon RELAY_URL', value: settings.relayUrl, type: 'mono', copy: true },
-					{ label: 'DAEMON_TOKEN', value: settings.daemonTokenSet ? 'Set' : 'Not set' }
+					{ label: 'MCP URL', value: settings.mcpUrl, type: 'mono', copy: true }
 				]}
 			/>
 		</Section>

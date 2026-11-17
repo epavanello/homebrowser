@@ -59,5 +59,11 @@ export async function signInWithOwnerKey(input: {
 		body: { email: OWNER_EMAIL, type: 'sign-in' }
 	});
 	await auth.api.signInEmailOTP({ body: { email: OWNER_EMAIL, otp }, headers: input.headers });
-	await record({ kind: 'auth', action: 'owner_key', detail: 'Signed in with the owner key' });
+	const [owner] = await db.select({ id: user.id }).from(user).limit(1);
+	await record({
+		kind: 'auth',
+		action: 'owner_key',
+		detail: 'Signed in with the owner key',
+		userId: owner?.id
+	});
 }

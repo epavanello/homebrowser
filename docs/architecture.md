@@ -5,7 +5,8 @@ Le scelte del brief erano proposte, non vincoli. Qui cosa ho tenuto, cosa ho cam
 ## 1. Canale relay ↔ Pi: WebSocket in uscita dal Pi (non Tailscale)
 
 **Scelta**: il demone apre una WSS verso `wss://<relay>/daemon` con `Authorization: Bearer
-DAEMON_TOKEN` e la tiene aperta (ping ogni 20 s, riconnessione con backoff).
+<token della macchina>` e la tiene aperta (ping ogni 20 s, riconnessione con backoff). Il token
+(`hb_…`, 32 byte casuali) è salvato solo come SHA-256 e dice al relay quale macchina è.
 
 **Perché non Tailscale** (resta possibile, vedi sotto):
 
@@ -15,7 +16,7 @@ DAEMON_TOKEN` e la tiene aperta (ping ogni 20 s, riconnessione con backoff).
 - Con la WSS il relay non ha **nessuna** rotta verso la tua rete: anche se il relay venisse
   compromesso, potrebbe solo parlare il protocollo del demone (che espone azioni di browser, non
   una rete). Con Tailscale il relay sarebbe un nodo della tua tailnet.
-- Un solo segreto da configurare (`DAEMON_TOKEN`), lo stesso sui due container.
+- Un solo segreto per macchina (`DAEMON_TOKEN`), creato nella UI e rigenerabile.
 - Lo screencast passa comunque dal relay (che è dove arrivano i viewer): la latenza è la stessa.
 
 **Quando preferire Tailscale**: se vuoi raggiungere il Pi anche per altro, o un giorno vuoi un
@@ -84,16 +85,44 @@ relay verso `ws://pi:porta` invece di accettare la connessione.
 - Fallback per client senza MCP Apps: ogni risultato indica `https://<relay>/live` o
   `/approvals/<id>` (servono login + passkey, quindi il link nel testo non dà accesso a nessuno).
 
-## 6. Due container, ergonomia
+## 6. Più macchine, come i workspace di toolkien
+
+- Tabella `machine` per utente (nome, slug, hash del token) e `mcp_active_machine`
+  (utente, client OAuth) → macchina: è `mcp_active_workspace` di toolkien.
+- Il consenso OAuth chiede su quale macchina parte il client. `machine_list` mostra le macchine
+  con lo stato; `machine_switch` cambia **solo con conferma umana**: elicitation form per i client
+  2026-07-28, elicitation URL o link `/consent?switch=<id>` per gli altri (Claude oggi). Stato
+  multi-round firmato HMAC e legato a utente+client, richieste in memoria per 10 minuti.
+- Ogni risultato dei tool inizia con `Machine: <nome> (<slug>)`: l'agente sa sempre quale browser
+  sta guidando. Approvazioni, handoff, vista live e "controllo umano" sono per macchina.
+- Dalle *Settings* scegli direttamente la macchina di ogni client (sei l'umano: niente conferma).
+- Se il relay viene collegato a toolkien come connettore, le approvazioni di toolkien (permessi
+  per tool) si sommano alla guardia del demone; l'elicitation di `machine_switch` ricade sul link.
+
+## 7. Demone nativo o Docker
+
+- **Nativo (consigliato su Pi e Mac)**: `pnpm daemon:install` scrive un servizio systemd utente
+  (Linux) o un LaunchAgent (macOS) che lancia `node src/main.ts` con `daemon/.env`. Usa il
+  Chrome già installato, niente immagine da 1,2 GB, avvio in pochi secondi. Su Linux senza
+  display parte un Xvfb privato (`:99` o il primo libero); con un display (Mac, desktop) è una
+  finestra normale.
+- **Rischio**: il browser gira con il tuo utente e può leggere i tuoi file. Le protezioni del
+  profilo (niente password/carte salvate, niente download) sono applicate al **profilo dedicato**
+  (`~/.local/share/homebrowser/profile`), non come policy di sistema, che toccherebbero anche il
+  tuo Chrome personale. Per più isolamento: un utente dedicato (`docs/deploy.md`) o Docker.
+- **Docker**: isolamento più forte, immagine con Chrome e font, policy di Chrome gestite.
+
+## 8. Due pezzi, ergonomia
 
 - `compose.relay.yml` per Coolify: variabili magiche `SERVICE_FQDN_*`/`SERVICE_URL_*` per dominio e
   HTTPS, `SERVICE_PASSWORD_*`/`SERVICE_BASE64_*` per i segreti (generati da Coolify), volume per
   il DB SQLite. Funziona anche con `docker compose` liscio e `.env`.
-- `compose.daemon.yml` per il Pi: nessuna porta, volume per il profilo, `shm_size: 1gb`.
+- Il demone: `pnpm daemon:install` (nativo) oppure `compose.daemon.yml` (Docker: nessuna porta,
+  volume per il profilo, `shm_size: 1gb`).
 - Database: SQLite (libSQL) su volume, non Turso: un solo utente, nessun servizio esterno. Le
   migrazioni girano all'avvio. `DATABASE_URL=libsql://…` resta possibile.
 
-## 7. Identità: un solo proprietario
+## 9. Identità: un solo proprietario
 
 - Better Auth come in toolkien (plugin `mcp()` = server OAuth 2.1 per i connettori: DCR, PKCE
   S256, token legati alla risorsa `/mcp`, refresh rotanti con rilevamento riuso), ma **un solo

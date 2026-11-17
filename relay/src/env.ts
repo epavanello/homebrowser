@@ -40,11 +40,6 @@ export const variables = defineEnvVars({
 			'Secret that signs sessions and tokens: at least 32 random characters (`openssl rand -base64 32`).',
 		schema: optional
 	},
-	DAEMON_TOKEN: {
-		description:
-			'Shared secret the home daemon presents when it dials in (`openssl rand -hex 32`). Same value in the daemon.',
-		schema: optional
-	},
 	SETUP_TOKEN: {
 		description:
 			'Owner key: creates the single owner account on first visit to `/setup`, and later signs in when no passkey is at hand (recovery). Keep it in a password manager (`openssl rand -base64 24`).',

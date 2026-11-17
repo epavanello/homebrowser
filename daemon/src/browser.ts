@@ -7,14 +7,58 @@
  * the default target of agent actions; a popup or new tab becomes active when it opens.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'patchright';
 import type { BrowserState, TabInfo } from 'protocol';
 import type { Config } from './config.ts';
 import { RpcFailure } from './errors.ts';
 
-const DISPLAY = ':99';
+/**
+ * Profile preferences that keep secrets out of the profile, applied before every launch (the
+ * container also enforces them as Chrome policies; natively, system policies would touch the
+ * owner's own Chrome, so the profile carries them).
+ */
+const HARDENED_PREFS = {
+	credentials_enable_service: false,
+	credentials_enable_autosignin: false,
+	profile: { password_manager_enabled: false, password_manager_leak_detection: false },
+	autofill: { credit_card_enabled: false, profile_enabled: false },
+	payments: { can_make_payment_enabled: false },
+	signin: { allowed: false },
+	translate: { enabled: false }
+};
+
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function merge(target: Json, source: Json): Json {
+	for (const [key, value] of Object.entries(source)) {
+		target[key] =
+			isObject(value) && isObject(target[key]) ? merge(target[key] as Json, value) : value;
+	}
+	return target;
+}
+
+function hardenProfile(profileDir: string): void {
+	const dir = join(profileDir, 'Default');
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, 'Preferences');
+	let prefs: Json = {};
+	try {
+		prefs = JSON.parse(readFileSync(file, 'utf8')) as Json;
+	} catch {
+		// First run, or a profile Chrome will rebuild
+	}
+	writeFileSync(file, JSON.stringify(merge(prefs, HARDENED_PREFS)));
+}
+
+/** First free X display from :99 (a desktop may already use some) */
+function freeDisplay(): string {
+	for (let n = 99; n < 199; n++) if (!existsSync(`/tmp/.X11-unix/X${n}`)) return `:${n}`;
+	return ':99';
+}
 
 export class HomeBrowser {
 	#context: BrowserContext | null = null;
@@ -41,6 +85,11 @@ export class HomeBrowser {
 		for (const lock of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
 			rmSync(join(config.profileDir, lock), { force: true });
 		}
+		hardenProfile(config.profileDir);
+		// A virtual display is ours alone: full screen. On a real desktop, an ordinary window.
+		const windowArgs = config.startXvfb
+			? ['--kiosk', '--window-position=0,0']
+			: ['--window-position=40,40'];
 		const { width, height } = config.screen;
 		this.#context = await chromium.launchPersistentContext(config.profileDir, {
 			executablePath: config.browserPath,
@@ -48,11 +97,12 @@ export class HomeBrowser {
 			// The window IS the viewport (no emulation): sizes stay consistent like a real browser
 			viewport: null,
 			locale: config.locale,
-			env: { ...process.env, DISPLAY: process.env.DISPLAY ?? DISPLAY },
+			// Downloads are cancelled: nothing lands on the machine because a page asked
+			acceptDownloads: false,
+			env: { ...process.env },
 			args: [
-				'--kiosk',
+				...windowArgs,
 				`--window-size=${width},${height}`,
-				'--window-position=0,0',
 				'--no-first-run',
 				'--no-default-browser-check',
 				'--password-store=basic',
@@ -83,14 +133,21 @@ export class HomeBrowser {
 
 	async #startXvfb(): Promise<void> {
 		const { width, height } = this.config.screen;
-		process.env.DISPLAY = DISPLAY;
+		const display = freeDisplay();
+		process.env.DISPLAY = display;
 		this.#xvfb = spawn(
 			'Xvfb',
-			[DISPLAY, '-screen', '0', `${width}x${height}x24`, '-nolisten', 'tcp'],
+			[display, '-screen', '0', `${width}x${height}x24`, '-nolisten', 'tcp'],
 			{
 				stdio: 'ignore'
 			}
 		);
+		this.#xvfb.on('error', () => {
+			console.error(
+				'[xvfb] not found. Install it (Debian/Raspberry Pi OS: sudo apt install xvfb) or set DISPLAY.'
+			);
+			process.exit(1);
+		});
 		this.#xvfb.on('exit', (code) => {
 			console.error(`[xvfb] exited (${code}), exiting`);
 			process.exit(1);

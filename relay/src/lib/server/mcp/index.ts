@@ -1,9 +1,10 @@
 /**
  * MCP server public API: `/mcp` endpoint (OAuth bearer, stateless Streamable HTTP).
  */
+import { createHash, randomBytes } from 'node:crypto';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { dev } from '$app/env';
-import { ORIGIN } from '$app/env/private';
+import { BETTER_AUTH_SECRET, ORIGIN } from '$app/env/private';
 import { createMcpHandler, type AuthInfo } from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
 import { auth, MCP_RESOURCE } from '#lib/server/auth.ts';
@@ -17,14 +18,20 @@ import { createBrowserServer } from './server.ts';
 
 export { methodNotAllowed } from './endpoint.ts';
 export { serveWellKnown } from './well-known.ts';
+export { applySwitch, decideSwitchRequest, getSwitchRequest } from './switch.ts';
 
 const IDENTITY_KEY = 'homebrowser';
 
+/** HMAC key for multi-round-trip `requestState`, derived from the auth secret */
+const stateKey: Uint8Array = BETTER_AUTH_SECRET
+	? createHash('sha256').update(`homebrowser:mcp:request-state\0${BETTER_AUTH_SECRET}`).digest()
+	: randomBytes(32);
+
 const handler = createMcpHandler(
-	({ authInfo }) => {
+	({ era, authInfo }) => {
 		const request = authInfo?.extra?.[IDENTITY_KEY] as McpRequestContext | undefined;
 		if (!request) throw new Error('MCP request without a verified identity');
-		return createBrowserServer(request);
+		return createBrowserServer({ era, request, stateKey });
 	},
 	{
 		legacy: 'stateless',

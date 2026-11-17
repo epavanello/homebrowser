@@ -20,3 +20,5 @@ export { default as StatusBadge } from './status-badge.svelte';
 export { humanize, toneFor, type Tone } from './status.ts';
 export { default as AppNav } from './app-nav.svelte';
 export { default as ActivityList } from './activity-list.svelte';
+export { default as TokenReveal } from './token-reveal.svelte';
+export { default as MachineCard } from './machine-card.svelte';

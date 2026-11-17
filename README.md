@@ -1,8 +1,14 @@
 # Homebrowser
 
-Un browser **vero, a casa tua** (Raspberry Pi 5), che il tuo agente AI usa via **MCP**: Claude
-naviga, cerca treni e voli, legge i prezzi reali con il tuo IP e i tuoi login; tu intervieni
-solo quando serve (login, captcha, pagamenti) e **confermi tu** ogni azione sensibile.
+Un browser **vero, sulle tue macchine** (il Raspberry Pi 5 di casa, il Mac dell'ufficio…), che il
+tuo agente AI usa via **MCP**: Claude naviga, cerca treni e voli, legge i prezzi reali con il tuo
+IP e i tuoi login; tu intervieni solo quando serve (login, captcha, pagamenti) e **confermi tu**
+ogni azione sensibile.
+
+**Monorepo, due pezzi**: il **relay** lo deployi su Coolify (che builda l'immagine da solo), il
+**demone** lo fai girare su ogni macchina, **nativo** (servizio systemd/launchd, consigliato)
+o in Docker. Più macchine per utente, come i workspace di toolkien: ogni client MCP lavora su
+una macchina, scelta quando lo colleghi e cambiabile solo con la tua conferma.
 
 ```
  Claude (web, desktop, mobile, Code)
@@ -15,8 +21,8 @@ solo quando serve (login, captcha, pagamenti) e **confermi tu** ogni azione sens
  │  · vista live (sito + pannello MCP App)       │
  └───────────────▲───────────────────────────────┘
                  │  WSS in USCITA dal Pi (token)   ← a casa non si apre nessuna porta
- ┌───────────────┴──── Raspberry Pi 5 ───────────┐
- │  daemon — Node 24 + patchright                │
+ ┌───────────────┴─── ogni macchina (Pi, Mac) ───┐
+ │  daemon — Node 24 + patchright, nativo o Docker│
  │  · Google Chrome headful su Xvfb, profilo     │
  │    persistente (cookie e login restano)       │
  │  · guardia azioni sensibili, redazione segreti│
@@ -26,6 +32,10 @@ solo quando serve (login, captcha, pagamenti) e **confermi tu** ogni azione sens
 
 ## Cosa fa
 
+- **Più macchine** (*Machines* nel relay): ognuna ha il suo token per il demone, mostrato una
+  volta sola. Il client MCP lavora sulla macchina scelta nel consenso OAuth; `machine_list` le
+  mostra, `machine_switch` chiede di cambiarla e **tu confermi** (dialogo nel client se supporta
+  l'elicitation, altrimenti un link). Dalle *Settings* scegli tu la macchina di ogni client.
 - **L'agente lavora da solo** con 13 tool: `browser_navigate`, `browser_snapshot` (albero
   accessibile con ref `[ref=e12]`), `browser_click` / `type` / `select` / `press` / `scroll` /
   `wait`, `browser_read` (testo), `browser_screenshot`, `browser_tabs`, `browser_handoff`,
@@ -54,19 +64,23 @@ solo quando serve (login, captcha, pagamenti) e **confermi tu** ogni azione sens
    `compose.relay.yml`. Coolify genera dominio HTTPS e segreti. → [docs/deploy.md](docs/deploy.md)
 2. Apri `https://<relay>/setup`, incolla la **chiave owner** (`SETUP_TOKEN`, la trovi tra le
    variabili d'ambiente in Coolify) e aggiungi una **passkey**.
-3. **Demone sul Pi**: `cp deploy/daemon.env.example .env`, metti `RELAY_URL` e
-   `DAEMON_TOKEN` (dal relay), poi `docker compose -f compose.daemon.yml up -d --build`.
-4. **Claude**: Impostazioni → Connettori → *Aggiungi connettore personalizzato* →
-   `https://<relay>/mcp` → Connetti (login con passkey). Claude Code:
+3. Nel relay, **Machines → Add machine** ("Raspberry Pi di casa"): copia le righe `.env` col
+   token (mostrato una volta).
+4. **Demone sulla macchina** (nativo): `git clone … && pnpm install`, incolla le righe in
+   `daemon/.env`, poi `pnpm daemon:install` (servizio systemd utente su Linux/Pi, LaunchAgent su
+   Mac; su un Pi senza monitor serve `sudo apt install xvfb`). In Docker invece:
+   `docker compose -f compose.daemon.yml up -d --build`.
+5. **Claude**: Impostazioni → Connettori → *Aggiungi connettore personalizzato* →
+   `https://<relay>/mcp` → Connetti (login con passkey, scegli la macchina). Claude Code:
    `claude mcp add --transport http homebrowser https://<relay>/mcp`.
-5. Chiedi: *«Sul browser di casa cerca il Frecciarossa più economico Roma→Milano domattina»*.
+6. Chiedi: *«Sul browser di casa cerca il Frecciarossa più economico Roma→Milano domattina»*.
 
 ## Repo
 
 | Cartella   | Cosa                                                                 |
 | ---------- | -------------------------------------------------------------------- |
 | `relay/`   | SvelteKit 3 + Svelte 5, Better Auth (MCP OAuth, passkey), Drizzle/libSQL, Tailwind 4 + shadcn-svelte, `server.js` con l'hub WebSocket, pannello MCP App (`src/app/`) |
-| `daemon/`  | Node 24 (TypeScript nativo), patchright, Chrome su Xvfb; guardia, redazione segreti, screencast |
+| `daemon/`  | Node 24 (TypeScript nativo), patchright, Chrome (Xvfb dove non c'è un display); guardia, redazione segreti, screencast; `scripts/service.ts` installa il servizio nativo |
 | `protocol/`| Tipi del protocollo relay↔demone e codifica dei frame (condiviso)    |
 | `docs/`    | [Architettura e decisioni](docs/architecture.md), [deploy](docs/deploy.md), [sicurezza](docs/security.md) |
 
@@ -82,12 +96,13 @@ cp relay/.env.example relay/.env            # riempi i segreti
 pnpm --filter relay db:migrate
 pnpm dev:relay                               # http://localhost:5173
 # demone (serve Chrome/Chromium e, senza display, Xvfb):
-cp daemon/.env.example daemon/.env           # RELAY_URL=http://localhost:5173
+cp daemon/.env.example daemon/.env           # RELAY_URL=http://localhost:5173 + token di una macchina
 pnpm dev:daemon
 ```
 
 Controlli: `pnpm check`, `pnpm lint`, `pnpm test`. Test end-to-end (relay + demone avviati):
-`node daemon/scripts/smoke.ts` (vedi l'intestazione del file) — esegue setup owner, OAuth come
-Claude (DCR + PKCE), tutti i tool, la guardia, approvazioni dal sito e dalla chat (host MCP
+`node daemon/scripts/smoke.ts` (vedi l'intestazione del file) — esegue setup owner, crea due
+macchine e avvia un demone nativo, OAuth come Claude (DCR + PKCE), tutti i tool, il cambio di
+macchina (`machine_switch` + conferma, Settings), la guardia, approvazioni dal sito e dalla chat (host MCP
 Apps di test in `relay/scripts/app-host`), handoff con input reale dalla vista live, e verifica
 che una password digitata dall'utente non arrivi mai all'agente.

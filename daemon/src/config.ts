@@ -3,6 +3,8 @@
  * `docker-compose.daemon.yml`; locally from `.env` (`pnpm dev` loads it).
  */
 import { existsSync } from 'node:fs';
+import { homedir, platform } from 'node:os';
+import { join } from 'node:path';
 
 const optional = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
 
@@ -27,13 +29,23 @@ const list = (value: string | undefined) =>
 		.map((item) => item.trim().toLowerCase())
 		.filter(Boolean);
 
-/** Google Chrome first (the most ordinary fingerprint), then Chromium */
+/** Google Chrome first (the most ordinary fingerprint), then Chromium; Linux and macOS */
 const BROWSER_CANDIDATES = [
 	'/opt/google/chrome/chrome',
 	'/usr/bin/google-chrome-stable',
 	'/usr/bin/chromium',
-	'/usr/bin/chromium-browser'
+	'/usr/bin/chromium-browser',
+	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+	'/Applications/Chromium.app/Contents/MacOS/Chromium'
 ];
+
+/** Native runs keep the profile in the user's data folder; the container sets PROFILE_DIR=/data/profile */
+function defaultProfileDir(): string {
+	if (platform() === 'darwin')
+		return join(homedir(), 'Library/Application Support/homebrowser/profile');
+	const data = optional(process.env.XDG_DATA_HOME) ?? join(homedir(), '.local/share');
+	return join(data, 'homebrowser/profile');
+}
 
 function browserPath(): string {
 	const configured = optional(process.env.BROWSER_PATH);
@@ -63,11 +75,17 @@ export function loadConfig() {
 		/** Shared secret with the relay (`DAEMON_TOKEN` there too) */
 		token: required('DAEMON_TOKEN'),
 		/** Persistent profile: cookies and logins survive restarts. Never saved passwords. */
-		profileDir: optional(process.env.PROFILE_DIR) ?? './data/profile',
+		profileDir: optional(process.env.PROFILE_DIR) ?? defaultProfileDir(),
 		browserPath: browserPath(),
 		screen: { width, height },
-		/** Start a virtual display (Xvfb) when there is no `DISPLAY` (the container case) */
-		startXvfb: optional(process.env.START_XVFB) !== 'false' && !process.env.DISPLAY,
+		/**
+		 * Linux without `DISPLAY` (the container, a headless Pi): start a virtual display (Xvfb).
+		 * macOS and desktops with a display show a real window instead.
+		 */
+		startXvfb:
+			platform() === 'linux' &&
+			optional(process.env.START_XVFB) !== 'false' &&
+			!process.env.DISPLAY,
 		locale: optional(process.env.BROWSER_LOCALE) ?? 'it-IT',
 		homeUrl: optional(process.env.HOME_URL) ?? 'about:blank',
 		/** Hosts the agent may never open (suffix match: `bank.example` also blocks `www.bank.example`) */

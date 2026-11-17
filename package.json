@@ -11,6 +11,10 @@
 		"check": "pnpm -r check",
 		"lint": "pnpm -r lint",
 		"format": "pnpm -r format",
-		"test": "pnpm -r test"
+		"test": "pnpm -r test",
+		"daemon:install": "node daemon/scripts/service.ts install",
+		"daemon:uninstall": "node daemon/scripts/service.ts uninstall",
+		"daemon:status": "node daemon/scripts/service.ts status",
+		"daemon:logs": "node daemon/scripts/service.ts logs"
 	}
 }

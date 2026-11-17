@@ -7,7 +7,7 @@
  * socket has drained, so a slow link lowers the frame rate instead of building a backlog.
  */
 import type { CDPSession, Page } from 'patchright';
-import { encodeFrame, type HumanInput, type MouseButton } from 'protocol';
+import { encodeFrame, type FieldBox, type HumanInput, type MouseButton } from 'protocol';
 import type { HomeBrowser } from './browser.ts';
 
 type FrameOptions = { maxWidth: number; maxHeight: number; quality: number };
@@ -19,6 +19,52 @@ type ScreencastFrame = {
 };
 
 const BUTTON_BITS: Record<MouseButton, number> = { none: 0, left: 1, right: 2, middle: 4 };
+/** Field positions are re-scanned at most this often while someone watches */
+const FIELD_SCAN_MS = 600;
+
+/**
+ * Visible editable fields of one frame (shadow DOM included), in CSS px of that frame's
+ * viewport. Runs inside the page (isolated world).
+ */
+function editableBoxes(): { x: number; y: number; width: number; height: number }[] {
+	const textTypes = new Set([
+		'',
+		'text',
+		'email',
+		'password',
+		'search',
+		'tel',
+		'url',
+		'number',
+		'date',
+		'datetime-local',
+		'month',
+		'time',
+		'week'
+	]);
+	const boxes: { x: number; y: number; width: number; height: number }[] = [];
+	const visit = (root: Document | ShadowRoot) => {
+		for (const el of root.querySelectorAll('*')) {
+			if (el.shadowRoot) visit(el.shadowRoot);
+			const tag = el.tagName;
+			const editable =
+				(tag === 'INPUT' && textTypes.has(((el as HTMLInputElement).type || '').toLowerCase())) ||
+				tag === 'TEXTAREA' ||
+				(el as HTMLElement).isContentEditable;
+			if (!editable || (el as HTMLInputElement).disabled || (el as HTMLInputElement).readOnly)
+				continue;
+			const rect = el.getBoundingClientRect();
+			if (rect.width < 4 || rect.height < 4) continue;
+			if (rect.bottom < 0 || rect.right < 0 || rect.top > innerHeight || rect.left > innerWidth)
+				continue;
+			boxes.push({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+			if (boxes.length >= 200) return;
+		}
+	};
+	visit(document);
+	return boxes;
+}
+
 /** Above this many queued bytes on the relay socket, frames wait */
 const MAX_BUFFERED = 512 * 1024;
 
@@ -26,6 +72,10 @@ export class LiveView {
 	#browser: HomeBrowser;
 	#send: (frame: Uint8Array) => void;
 	#buffered: () => number;
+	#sendFields: (tabId: string, fields: FieldBox[]) => void = () => {};
+	#lastScan = 0;
+	#scanTimer: NodeJS.Timeout | null = null;
+	#lastFields = '';
 	#options: FrameOptions | null = null;
 	#session: CDPSession | null = null;
 	#page: Page | null = null;
@@ -43,6 +93,54 @@ export class LiveView {
 		});
 	}
 
+	/** Where editable-field positions go (the relay link) */
+	onFields(send: (tabId: string, fields: FieldBox[]) => void): void {
+		this.#sendFields = send;
+	}
+
+	/** Coalesced: at most one scan every FIELD_SCAN_MS, and one shortly after the last change */
+	#scheduleScan(): void {
+		if (!this.#options || this.#scanTimer) return;
+		const wait = Math.max(0, FIELD_SCAN_MS - (Date.now() - this.#lastScan));
+		this.#scanTimer = setTimeout(() => {
+			this.#scanTimer = null;
+			this.#lastScan = Date.now();
+			void this.#scanFields();
+		}, wait);
+	}
+
+	async #scanFields(): Promise<void> {
+		const page = this.#page;
+		if (!page || !this.#options) return;
+		const { width, height } = this.#size;
+		const fields: FieldBox[] = [];
+		for (const frame of page.frames()) {
+			// Offset of the frame inside the page (0 for the main frame)
+			let offset = { x: 0, y: 0 };
+			if (frame !== page.mainFrame()) {
+				const box = await frame
+					.frameElement()
+					.then((element) => element.boundingBox())
+					.catch(() => null);
+				if (!box) continue;
+				offset = { x: box.x, y: box.y };
+			}
+			const boxes = await frame.evaluate(editableBoxes).catch(() => []);
+			for (const box of boxes) {
+				fields.push({
+					x: (box.x + offset.x) / width,
+					y: (box.y + offset.y) / height,
+					width: box.width / width,
+					height: box.height / height
+				});
+			}
+		}
+		const key = JSON.stringify(fields);
+		if (key === this.#lastFields) return;
+		this.#lastFields = key;
+		this.#sendFields(this.#browser.idOf(page) ?? '', fields);
+	}
+
 	get running(): boolean {
 		return this.#options !== null;
 	}
@@ -54,6 +152,7 @@ export class LiveView {
 
 	async stop(): Promise<void> {
 		this.#options = null;
+		this.#lastFields = '';
 		await this.#detach();
 	}
 
@@ -109,6 +208,8 @@ export class LiveView {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 		await session.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
+		// The page repainted: fields may have moved (scroll, a modal, a new page)
+		this.#scheduleScan();
 	}
 
 	/** A session on the active tab for input, even when nobody watches the frames */

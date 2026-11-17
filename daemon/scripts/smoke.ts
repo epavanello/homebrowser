@@ -310,6 +310,7 @@ if (status.daemonsOnline < 1) {
 
 	const FIXTURE = process.env.FIXTURE;
 	if (FIXTURE) await guardFlows(FIXTURE);
+	if (FIXTURE) await touchKeyboardFlows(FIXTURE);
 	await machineFlows();
 }
 
@@ -513,6 +514,48 @@ await new Promise((done) => setTimeout(done, 1500));
 rmSync(profile, { recursive: true, force: true });
 console.log('\nSMOKE OK');
 process.exit(0);
+
+/**
+ * Phones open their keyboard only when a real field is focused during the tap: the live view
+ * learns where the page's text fields are and focuses its hidden field on a tap there.
+ */
+async function touchKeyboardFlows(fixture: string) {
+	await new Promise((done) => setTimeout(done, 9000)); // the owner's typing window from the handoff
+	await callText('browser_navigate', { url: fixture });
+	const phone = await browser.newContext({
+		storageState: await context.storageState(),
+		viewport: { width: 390, height: 844 },
+		hasTouch: true,
+		isMobile: true,
+		deviceScaleFactor: 1
+	});
+	const mobile = await phone.newPage();
+	mobile.setDefaultTimeout(90_000);
+	await mobile.goto(`${RELAY}/m/casa/live`);
+	const canvas = mobile.locator('canvas');
+	await canvas.waitFor();
+	await mobile.waitForTimeout(4000); // first frame and the fields scan
+	const box = (await canvas.boundingBox())!;
+	const scale = Math.min(box.width / 1280, box.height / 800);
+	const left = box.x + (box.width - 1280 * scale) / 2;
+	const top = box.y + (box.height - 800 * scale) / 2;
+	const keyboardOpen = () => mobile.evaluate(() => document.activeElement?.tagName === 'TEXTAREA');
+	await mobile.touchscreen.tap(left + 200 * scale, top + 212 * scale); // the Email field
+	assert(await keyboardOpen(), 'a tap on a remote text field focuses the hidden field (keyboard)');
+	await mobile.keyboard.type('mobile@example.com');
+	await mobile.waitForTimeout(1000);
+	if (SHOTS) await mobile.screenshot({ path: `${SHOTS}/phone.png` });
+	await mobile.touchscreen.tap(left + 900 * scale, top + 600 * scale); // empty page area
+	assert(!(await keyboardOpen()), 'a tap elsewhere closes the keyboard');
+	await phone.close();
+	await new Promise((done) => setTimeout(done, 9000));
+	const typed = await callText('browser_snapshot');
+	assert(
+		typed.text.includes('mobile@example.com'),
+		`soft-keyboard text reached the page: ${typed.text.slice(0, 600)}`
+	);
+	step('phone: tap on a field opens the keyboard, typing reaches the page, tap outside closes it');
+}
 
 /**
  * Machines, like Toolkien's workspaces: machine_list shows them, machine_switch changes the one

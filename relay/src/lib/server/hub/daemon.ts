@@ -10,6 +10,7 @@ import {
 	type BrowserState,
 	type DaemonMessage,
 	type ErrorCode,
+	type FieldBox,
 	type HumanInput,
 	type MethodName,
 	type Methods,
@@ -46,6 +47,7 @@ export class DaemonLink {
 	#status: DaemonStatus = { online: false, browser: null, connectedAt: null, state: null };
 	#ping: NodeJS.Timeout | null = null;
 	#frameListeners = new Set<(frame: Buffer) => void>();
+	#fieldListeners = new Set<(fields: FieldBox[]) => void>();
 	#statusListeners = new Set<(status: DaemonStatus) => void>();
 
 	get status(): DaemonStatus {
@@ -107,6 +109,9 @@ export class DaemonLink {
 				return;
 			case 'state':
 				this.#setStatus({ ...this.#status, state: message.state });
+				return;
+			case 'fields':
+				for (const listener of this.#fieldListeners) listener(message.fields);
 				return;
 			case 'result': {
 				const call = this.#calls.get(message.id);
@@ -173,6 +178,11 @@ export class DaemonLink {
 	onFrame(listener: (frame: Buffer) => void): () => void {
 		this.#frameListeners.add(listener);
 		return () => this.#frameListeners.delete(listener);
+	}
+
+	onFields(listener: (fields: FieldBox[]) => void): () => void {
+		this.#fieldListeners.add(listener);
+		return () => this.#fieldListeners.delete(listener);
 	}
 
 	onStatus(listener: (status: DaemonStatus) => void): () => void {

@@ -14,7 +14,7 @@ import { record } from '#lib/server/activity.ts';
 import { decideApproval, pendingApprovals } from '#lib/server/approvals.ts';
 import { closeHandoff, currentHandoff } from '#lib/server/handoffs.ts';
 import { getMachine } from '#lib/server/machines.ts';
-import type { LiveNotice, LiveState } from '#lib/live/types.ts';
+import type { LiveFields, LiveNotice, LiveState } from '#lib/live/types.ts';
 import { markHumanInput } from './control.ts';
 import { bus, daemonFor, onLink } from './core.ts';
 import type { DaemonLink } from './daemon.ts';
@@ -84,7 +84,13 @@ export type ViewerNotice = LiveNotice;
 type Viewer = { socket: WebSocket; via: GrantVia; userId: string; machineId: string };
 
 /** Viewers and screencast state of one machine */
-type Group = { viewers: Set<Viewer>; lastFrame: Buffer | null; streaming: boolean };
+type Group = {
+	viewers: Set<Viewer>;
+	lastFrame: Buffer | null;
+	/** Editable fields on the current frame (JSON message, re-sent to viewers who join) */
+	lastFields: string | null;
+	streaming: boolean;
+};
 
 class Viewers {
 	#groups = new Map<string, Group>();
@@ -97,7 +103,7 @@ class Viewers {
 	#group(machineId: string): Group {
 		let group = this.#groups.get(machineId);
 		if (!group) {
-			group = { viewers: new Set(), lastFrame: null, streaming: false };
+			group = { viewers: new Set(), lastFrame: null, lastFields: null, streaming: false };
 			this.#groups.set(machineId, group);
 		}
 		return group;
@@ -110,6 +116,14 @@ class Viewers {
 			for (const viewer of group.viewers) {
 				if (viewer.socket.bufferedAmount < MAX_VIEWER_BUFFER)
 					viewer.socket.send(frame, { binary: true });
+			}
+		});
+		link.onFields((fields) => {
+			const group = this.#group(machineId);
+			const message: LiveFields = { type: 'fields', fields };
+			group.lastFields = JSON.stringify(message);
+			for (const viewer of group.viewers) {
+				if (viewer.socket.readyState === viewer.socket.OPEN) viewer.socket.send(group.lastFields);
 			}
 		});
 		link.onStatus((status) => {
@@ -172,6 +186,7 @@ class Viewers {
 		});
 		void this.#sendState(viewer);
 		if (group.lastFrame) socket.send(group.lastFrame, { binary: true });
+		if (group.lastFields) socket.send(group.lastFields);
 		if (!group.streaming) void this.#startStream(viewer.machineId);
 	}
 

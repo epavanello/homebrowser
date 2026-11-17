@@ -45,7 +45,12 @@ export function attachInput(
 	send: (input: HumanInput) => void,
 	frameSize: () => Size | null,
 	/** Called on every input: the owner is interacting (UI can show "you have control") */
-	onActivity?: () => void
+	onActivity?: () => void,
+	/**
+	 * A finger tap at (x, y) on the frame. Called synchronously inside the touch event: the
+	 * only moment a mobile browser lets the page open its keyboard.
+	 */
+	onTap?: (at: { x: number; y: number }) => void
 ): () => void {
 	let pendingMove: PointerEvent | null = null;
 	let lastClick = { at: 0, x: 0, y: 0, count: 0 };
@@ -182,6 +187,7 @@ export function attachInput(
 			touch = null;
 			if (tapped && at) {
 				event.preventDefault();
+				onTap?.(at);
 				emit({ type: 'mouse', event: 'move', ...at, button: 'none', clickCount: 0, modifiers: 0 });
 				emit({ type: 'mouse', event: 'down', ...at, button: 'left', clickCount: 1, modifiers: 0 });
 				emit({ type: 'mouse', event: 'up', ...at, button: 'left', clickCount: 1, modifiers: 0 });

@@ -4,7 +4,7 @@
  * main thread (`createImageBitmap`) and stale ones dropped.
  */
 import { decodeFrame, type FrameHeader, type HumanInput } from 'protocol';
-import type { LiveNotice, LiveState, ViewerMessage } from './types.ts';
+import type { LiveFields, LiveNotice, LiveState, ViewerMessage } from './types.ts';
 
 export type LiveFrame = { bitmap: ImageBitmap; header: FrameHeader };
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
@@ -13,6 +13,7 @@ type Handlers = {
 	onFrame: (frame: LiveFrame) => void;
 	onState: (state: LiveState) => void;
 	onNotice: (notice: LiveNotice) => void;
+	onFields: (fields: LiveFields['fields']) => void;
 	onStatus: (status: ConnectionStatus) => void;
 };
 
@@ -50,8 +51,9 @@ export class LiveClient {
 		};
 		socket.onmessage = (event) => {
 			if (typeof event.data === 'string') {
-				const message = JSON.parse(event.data) as LiveState | LiveNotice;
+				const message = JSON.parse(event.data) as LiveState | LiveNotice | LiveFields;
 				if (message.type === 'state') this.#handlers.onState(message);
+				else if (message.type === 'fields') this.#handlers.onFields(message.fields);
 				else this.#handlers.onNotice(message);
 				return;
 			}

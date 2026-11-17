@@ -171,8 +171,15 @@ export type RelayMessage =
 	| { t: 'input'; input: HumanInput }
 	| { t: 'ping' };
 
+/**
+ * A text field visible in the live view, normalised to the frame (0..1). Touch viewers open
+ * the device keyboard when a tap lands on one: mobile browsers only show it during the tap.
+ */
+export type FieldBox = { x: number; y: number; width: number; height: number };
+
 export type DaemonMessage =
 	| { t: 'hello'; version: number; browser: string; state: BrowserState }
+	| { t: 'fields'; tabId: string; fields: FieldBox[] }
 	| { t: 'result'; id: number; ok: true; result: unknown }
 	| { t: 'result'; id: number; ok: false; error: RpcError }
 	| { t: 'state'; state: BrowserState }

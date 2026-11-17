@@ -35,6 +35,7 @@ export class RelayLink {
 			},
 			() => this.#socket?.bufferedAmount ?? 0
 		);
+		this.#live.onFields((tabId, fields) => this.#send({ t: 'fields', tabId, fields }));
 		browser.onState((state) => this.#send({ t: 'state', state }));
 	}
 

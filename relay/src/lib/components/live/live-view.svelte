@@ -35,6 +35,7 @@
 	import { LiveClient, type ConnectionStatus } from '#lib/live/client.ts';
 	import { attachInput, attachSoftKeyboard } from '#lib/live/input.ts';
 	import type { LiveNotice, LiveState } from '#lib/live/types.ts';
+	import type { FieldBox } from 'protocol';
 	import ApprovalCard from './approval-card.svelte';
 	import HandoffBanner from './handoff-banner.svelte';
 
@@ -56,6 +57,8 @@
 	let live = $state<LiveState | null>(null);
 	let frame = $state<{ width: number; height: number } | null>(null);
 	let notice = $state<LiveNotice | null>(null);
+	/** Text fields on the current frame (0..1): a tap on one opens the device keyboard */
+	let fields: FieldBox[] = [];
 	let address = $state('');
 	let editingAddress = $state(false);
 	let client: LiveClient | null = null;
@@ -85,6 +88,7 @@
 			onStatus: (next) => (status = next),
 			onState: (next) => (live = next),
 			onNotice: showNotice,
+			onFields: (next) => (fields = next),
 			onFrame: ({ bitmap, header }) => {
 				frame = { width: header.width, height: header.height };
 				if (!canvas) return bitmap.close();
@@ -102,7 +106,25 @@
 	const send = (input: Parameters<LiveClient['input']>[0]) => client?.input(input);
 
 	function inputAttachment(element: HTMLCanvasElement) {
-		return attachInput(element, send, () => frame);
+		return attachInput(element, send, () => frame, undefined, onTap);
+	}
+
+	/**
+	 * Phones open their keyboard only when a real text field gets the focus during the tap
+	 * itself: a tap on a remote text field focuses the hidden field (keyboard opens, what is
+	 * typed goes to the page); a tap anywhere else closes it.
+	 */
+	function onTap(at: { x: number; y: number }) {
+		const slack = 0.01;
+		const onField = fields.some(
+			(box) =>
+				at.x >= box.x - slack &&
+				at.x <= box.x + box.width + slack &&
+				at.y >= box.y - slack &&
+				at.y <= box.y + box.height + slack
+		);
+		if (onField) softKeyboard?.focus({ preventScroll: true });
+		else softKeyboard?.blur();
 	}
 
 	function keyboardAttachment(element: HTMLTextAreaElement) {
@@ -254,10 +276,11 @@
 
 	<textarea
 		bind:this={softKeyboard}
-		class="pointer-events-none fixed -top-24 left-0 size-px opacity-0"
+		class="pointer-events-none fixed top-0 left-0 size-px text-base opacity-0"
 		aria-hidden="true"
 		tabindex="-1"
 		autocapitalize="off"
+		enterkeyhint="go"
 		autocomplete="off"
 		spellcheck="false"
 		{@attach keyboardAttachment}></textarea>

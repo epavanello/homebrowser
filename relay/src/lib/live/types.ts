@@ -2,7 +2,7 @@
  * The live-view protocol between the relay and a viewer (relay site or chat panel). Frames are
  * binary messages (`decodeFrame` from `protocol`); everything else is JSON.
  */
-import type { ActionReview, BrowserState, HumanInput } from 'protocol';
+import type { ActionReview, BrowserState, FieldBox, HumanInput } from 'protocol';
 
 export type LiveApproval = {
 	id: string;
@@ -44,6 +44,9 @@ export type LiveState = {
 };
 
 export type LiveNotice = { type: 'notice'; level: 'info' | 'error'; message: string };
+
+/** Where the page's text fields are (0..1 of the frame): a tap there opens the device keyboard */
+export type LiveFields = { type: 'fields'; fields: FieldBox[] };
 
 export type ViewerMessage =
 	| { type: 'input'; input: HumanInput }

@@ -64,6 +64,8 @@
 	const activeTab = $derived(live?.browser?.tabs.find((tab) => tab.active) ?? null);
 	const tabs = $derived(live?.browser?.tabs ?? []);
 	const online = $derived(live?.daemon.online ?? false);
+	/** Socket open and first state received: before that, everything is "connecting" */
+	const ready = $derived(status === 'open' && live !== null);
 	const aspect = $derived(
 		frame ? `aspect-ratio:${frame.width}/${frame.height}` : 'aspect-ratio:16/10'
 	);
@@ -180,13 +182,9 @@
 		<span
 			class={[
 				'mx-1 size-2 shrink-0 rounded-full',
-				status === 'open' && online
-					? 'bg-success'
-					: status === 'connecting'
-						? 'bg-warning'
-						: 'bg-destructive'
+				ready && online ? 'bg-success' : ready ? 'bg-destructive' : 'bg-warning'
 			]}
-			title={status === 'open'
+			title={ready
 				? online
 					? `Connected · ${live?.daemon.browser ?? ''}`
 					: 'Home browser offline'
@@ -241,11 +239,11 @@
 			aria-label="Live view of the home browser. Click to interact; keys go to the page."
 			{@attach inputAttachment}
 		></canvas>
-		{#if status !== 'open' || !online || !frame}
+		{#if !ready || !online || !frame}
 			<div
 				class="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground"
 			>
-				{status !== 'open'
+				{!ready
 					? 'Connecting to the relay…'
 					: !online
 						? 'The home browser is offline. Check the daemon on your Raspberry Pi.'

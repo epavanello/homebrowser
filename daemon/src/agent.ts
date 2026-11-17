@@ -16,7 +16,7 @@ import {
 	type ReadResult,
 	type ScreenshotResult
 } from 'protocol';
-import type { HomeBrowser } from './browser.ts';
+import { withTimeout, type HomeBrowser } from './browser.ts';
 import { RpcFailure } from './errors.ts';
 import { redact, screenshotMask, secretValues } from './secrets.ts';
 import {
@@ -132,7 +132,7 @@ export class Agent {
 		return {
 			tabId: this.#browser.idOf(page)!,
 			url: page.url(),
-			title: await page.title().catch(() => ''),
+			title: await withTimeout(page.title(), 3000, ''),
 			snapshot,
 			truncated,
 			tabs: state.tabs
@@ -148,7 +148,7 @@ export class Agent {
 		return {
 			tabId: this.#browser.idOf(page)!,
 			url: page.url(),
-			title: await page.title().catch(() => ''),
+			title: await withTimeout(page.title(), 3000, ''),
 			text: truncated ? text.slice(0, MAX_READ_CHARS) : text,
 			truncated
 		};

@@ -241,7 +241,10 @@ async function panelFlows(hostUrl: string) {
 	);
 	const panel = hostPage.frameLocator('#app');
 	await panel.getByText('Home browser · live').waitFor();
-	await hostPage.waitForTimeout(5000);
+	const started = Date.now();
+	await panel.locator('[title^="Connected"]').waitFor();
+	step(`panel got the live state in ${Date.now() - started} ms`);
+	await hostPage.waitForTimeout(2000);
 	if (SHOTS) await hostPage.screenshot({ path: `${SHOTS}/panel.png` });
 	step('MCP App panel: handshake, app-only live_session, WebSocket from the sandboxed iframe');
 

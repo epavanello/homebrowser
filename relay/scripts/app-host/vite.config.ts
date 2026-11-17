@@ -1,9 +1,13 @@
-import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
+/** Test host for the MCP App: `pnpm exec vite build --config scripts/app-host/vite.config.ts` */
 export default defineConfig({
 	root: import.meta.dirname,
-	build: { outDir: '/tmp/hbfixture/host', emptyOutDir: true, target: 'es2022' },
+	base: './',
+	build: {
+		outDir: process.env.HOST_OUT ?? '/tmp/hbfixture/host',
+		emptyOutDir: true,
+		target: 'es2022'
+	},
 	logLevel: 'warn'
 });
-void resolve;

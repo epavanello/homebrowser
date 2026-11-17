@@ -11,7 +11,7 @@ import {
 	type RelayMessage
 } from 'protocol';
 import type { Agent } from './agent.ts';
-import type { HomeBrowser } from './browser.ts';
+import { withTimeout, type HomeBrowser } from './browser.ts';
 import { RpcFailure, toRpcError } from './errors.ts';
 import { LiveView } from './screencast.ts';
 
@@ -55,7 +55,12 @@ export class RelayLink {
 			this.#attempt = 0;
 			console.log(`[link] connected to ${relayUrl}`);
 			this.#armWatchdog();
-			const state: BrowserState = await this.#browser.state();
+			const empty: BrowserState = {
+				tabs: [],
+				activeTabId: null,
+				viewport: this.#browser.config.screen
+			};
+			const state = await withTimeout(this.#browser.state(), 5000, empty);
 			this.#send({ t: 'hello', version: PROTOCOL_VERSION, browser: this.#browser.version, state });
 		});
 		socket.on('ping', () => this.#armWatchdog());

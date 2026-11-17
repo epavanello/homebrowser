@@ -82,7 +82,13 @@ export type ActResult =
 	/** Never allowed to the agent (passwords, card numbers): the human must do it (handoff) */
 	| { status: 'blocked'; reason: string };
 
-export type ReadResult = { tabId: string; url: string; title: string; text: string; truncated: boolean };
+export type ReadResult = {
+	tabId: string;
+	url: string;
+	title: string;
+	text: string;
+	truncated: boolean;
+};
 
 export type ScreenshotResult = { mime: 'image/jpeg'; data: string; width: number; height: number };
 
@@ -97,7 +103,10 @@ export type Methods = {
 	confirm: { params: { pendingId: string }; result: ActResult };
 	discard: { params: { pendingId: string }; result: { discarded: boolean } };
 	/** Starts / stops the screencast of the active tab (the relay asks while viewers are connected) */
-	'view.start': { params: { maxWidth: number; maxHeight: number; quality: number }; result: { ok: true } };
+	'view.start': {
+		params: { maxWidth: number; maxHeight: number; quality: number };
+		result: { ok: true };
+	};
 	'view.stop': { params: Record<string, never>; result: { ok: true } };
 };
 

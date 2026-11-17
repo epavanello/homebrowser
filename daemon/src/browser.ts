@@ -194,7 +194,7 @@ export class HomeBrowser {
 	async state(): Promise<BrowserState> {
 		await Promise.all(
 			[...this.#pages.entries()].map(async ([id, page]) => {
-				const title = await page.title().catch(() => '');
+				const title = await withTimeout(page.title(), 2000, this.#titles.get(id) ?? '');
 				this.#titles.set(id, title);
 			})
 		);
@@ -205,9 +205,11 @@ export class HomeBrowser {
 	async viewport(): Promise<{ width: number; height: number }> {
 		const page = this.activePage();
 		if (!page) return this.config.screen;
-		const size = await page
-			.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
-			.catch(() => null);
+		const size = await withTimeout(
+			page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })),
+			2000,
+			null
+		);
 		return size ?? this.config.screen;
 	}
 
@@ -235,4 +237,24 @@ export class HomeBrowser {
 		const page = this.activePage();
 		for (const listener of this.#activeListeners) listener(page);
 	}
+}
+
+/**
+ * A page busy with a long script or a modal dialog never answers `title()` or `evaluate()`:
+ * state must not wait for it (the relay would see the daemon as silent).
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => resolve(fallback), ms);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			() => {
+				clearTimeout(timer);
+				resolve(fallback);
+			}
+		);
+	});
 }

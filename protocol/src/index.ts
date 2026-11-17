@@ -162,7 +162,15 @@ export type HumanInput =
 	| { type: 'text'; text: string }
 	| { type: 'nav'; action: 'back' | 'forward' | 'reload' }
 	| { type: 'go'; url: string }
-	| { type: 'tab'; action: 'select' | 'new' | 'close'; tabId?: string };
+	| { type: 'tab'; action: 'select' | 'new' | 'close'; tabId?: string }
+	/**
+	 * Fit the page viewport to the viewer's screen (CSS px), e.g. portrait on a phone; without a
+	 * size, back to the browser window. Lasts while someone watches.
+	 */
+	| { type: 'viewport'; width?: number; height?: number };
+
+/** Bounds of a fitted viewport (CSS px) */
+export const VIEWPORT_LIMITS = { min: 320, max: 1920 } as const;
 
 // ─── Wire messages ──────────────────────────────────────────────────────────────────────────
 

@@ -14,9 +14,17 @@
 			variant: {
 				page: { screen: 'max-h-[calc(100svh-11rem)]' },
 				panel: { root: 'gap-2 p-2', screen: 'max-h-[75vh]' }
+			},
+			/** Full screen: only the browser, edge to edge (also where the Fullscreen API is missing, iPhone) */
+			full: {
+				true: {
+					root: 'fixed inset-0 z-50 h-dvh gap-1 bg-background p-1 pt-[max(0.25rem,env(safe-area-inset-top))] pb-[max(0.25rem,env(safe-area-inset-bottom))]',
+					screen: 'max-h-none min-h-0 flex-1 rounded-none border-0'
+				}
 			}
 		},
-		defaultVariants: { variant: 'page' }
+		compoundVariants: [{ variant: 'panel', full: true, class: { root: 'p-1' } }],
+		defaultVariants: { variant: 'page', full: false }
 	});
 
 	export type LiveViewVariant = VariantProps<typeof liveViewVariants>['variant'];
@@ -25,7 +33,11 @@
 <script lang="ts">
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Fullscreen from '@lucide/svelte/icons/fullscreen';
 	import Keyboard from '@lucide/svelte/icons/keyboard';
+	import Minimize2 from '@lucide/svelte/icons/minimize-2';
+	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import ZoomOut from '@lucide/svelte/icons/zoom-out';
 	import Plus from '@lucide/svelte/icons/plus';
 	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import X from '@lucide/svelte/icons/x';
@@ -45,11 +57,25 @@
 		/** The relay origin, for links out of the chat panel */
 		siteUrl: string;
 		variant?: LiveViewVariant;
+		/**
+		 * Asks the host for full screen (the chat panel: MCP Apps display mode). Resolves to
+		 * whether it is now full screen; without it the view uses the Fullscreen API or fills the
+		 * window.
+		 */
+		hostFullscreen?: (on: boolean) => Promise<boolean>;
 	};
 
-	let { getSocketUrl, siteUrl, variant }: Props = $props();
+	let { getSocketUrl, siteUrl, variant, hostFullscreen }: Props = $props();
 
-	const styles = $derived(liveViewVariants({ variant }));
+	let full = $state(false);
+	const styles = $derived(liveViewVariants({ variant, full }));
+
+	let root = $state<HTMLDivElement | null>(null);
+	let screen = $state<HTMLDivElement | null>(null);
+	/** Local zoom of the view (pinch, Ctrl+wheel): never reaches the page */
+	let zoom = $state({ scale: 1, x: 0, y: 0 });
+	/** The page laid out for this screen (portrait on a phone) instead of the browser window */
+	let fitted = $state(false);
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
 	let softKeyboard = $state<HTMLTextAreaElement | null>(null);
@@ -70,7 +96,12 @@
 	/** Socket open and first state received: before that, everything is "connecting" */
 	const ready = $derived(status === 'open' && live !== null);
 	const aspect = $derived(
-		frame ? `aspect-ratio:${frame.width}/${frame.height}` : 'aspect-ratio:16/10'
+		full ? '' : frame ? `aspect-ratio:${frame.width}/${frame.height}` : 'aspect-ratio:16/10'
+	);
+	const canvasTransform = $derived(
+		zoom.scale === 1
+			? ''
+			: `transform:translate(${zoom.x}px,${zoom.y}px) scale(${zoom.scale});transform-origin:0 0`
 	);
 
 	$effect(() => {
@@ -106,8 +137,88 @@
 	const send = (input: Parameters<LiveClient['input']>[0]) => client?.input(input);
 
 	function inputAttachment(element: HTMLCanvasElement) {
-		return attachInput(element, send, () => frame, undefined, onTap);
+		return attachInput(element, send, () => frame, undefined, onTap, onZoom);
 	}
+
+	/** Zoom around the gesture's centre, pan with it, and never show past the edges */
+	function onZoom(gesture: { factor: number; cx: number; cy: number; dx: number; dy: number }) {
+		if (!screen) return;
+		const rect = screen.getBoundingClientRect();
+		const scale = Math.min(5, Math.max(1, zoom.scale * gesture.factor));
+		if (scale === 1) {
+			zoom = { scale: 1, x: 0, y: 0 };
+			return;
+		}
+		const mx = gesture.cx - rect.left;
+		const my = gesture.cy - rect.top;
+		const px = (mx - zoom.x) / zoom.scale;
+		const py = (my - zoom.y) / zoom.scale;
+		const clampX = (x: number) => Math.min(0, Math.max(rect.width - rect.width * scale, x));
+		const clampY = (y: number) => Math.min(0, Math.max(rect.height - rect.height * scale, y));
+		zoom = {
+			scale,
+			x: clampX(mx - px * scale + gesture.dx),
+			y: clampY(my - py * scale + gesture.dy)
+		};
+	}
+
+	/** The area the view can use on this device, in CSS px */
+	function availableSize() {
+		if (!screen) return null;
+		const { top } = screen.getBoundingClientRect();
+		const width = Math.round(screen.clientWidth);
+		const height = Math.round(window.innerHeight - Math.max(0, top) - (full ? 4 : 12));
+		return { width, height: Math.max(320, height) };
+	}
+
+	/** Checked when it runs: delayed refits must not undo "back to the window size" */
+	function sendFit() {
+		if (!fitted) return;
+		const size = availableSize();
+		if (size) send({ type: 'viewport', ...size });
+	}
+
+	function toggleFit() {
+		fitted = !fitted;
+		zoom = { scale: 1, x: 0, y: 0 };
+		if (fitted) sendFit();
+		else send({ type: 'viewport' });
+	}
+
+	async function toggleFull() {
+		const next = !full;
+		if (hostFullscreen) {
+			// The chat host decides; whatever it answers, fill the space it gives us
+			full = await hostFullscreen(next).catch(() => next);
+		} else {
+			full = next;
+			if (next) await root?.requestFullscreen?.().catch(() => {});
+			else if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+		}
+		zoom = { scale: 1, x: 0, y: 0 };
+		// The space changed: refit after the layout settles
+		if (fitted) setTimeout(sendFit, 250);
+	}
+
+	onMount(() => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const refit = () => {
+			if (!fitted) return;
+			clearTimeout(timer);
+			timer = setTimeout(sendFit, 300);
+		};
+		// Leaving the browser's full screen (Esc, swipe) leaves ours too
+		const onFullscreenChange = () => {
+			if (!document.fullscreenElement && full && !hostFullscreen) full = false;
+			refit();
+		};
+		window.addEventListener('resize', refit);
+		document.addEventListener('fullscreenchange', onFullscreenChange);
+		return () => {
+			window.removeEventListener('resize', refit);
+			document.removeEventListener('fullscreenchange', onFullscreenChange);
+		};
+	});
 
 	/**
 	 * Phones open their keyboard only when a real text field gets the focus during the tap
@@ -146,7 +257,7 @@
 		client?.send({ type: 'handoff', id, action, note: note.trim() || undefined });
 </script>
 
-<div class={styles.root()} data-slot="live-view">
+<div class={styles.root()} data-slot="live-view" bind:this={root}>
 	{#if live?.handoff}
 		<HandoffBanner handoff={live.handoff} {answer} />
 	{/if}
@@ -194,6 +305,33 @@
 				spellcheck={false}
 			/>
 		</form>
+		{#if zoom.scale > 1}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				aria-label="Reset zoom"
+				title="Reset zoom"
+				icon={ZoomOut}
+				onclick={() => (zoom = { scale: 1, x: 0, y: 0 })}
+			/>
+		{/if}
+		<Button
+			variant={fitted ? 'secondary' : 'ghost'}
+			size="icon-sm"
+			aria-label={fitted ? 'Back to the browser window size' : 'Fit the page to my screen'}
+			aria-pressed={fitted}
+			title={fitted ? 'Back to the browser window size' : 'Fit the page to my screen'}
+			icon={Smartphone}
+			onclick={toggleFit}
+		/>
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			aria-label={full ? 'Exit full screen' : 'Full screen'}
+			title={full ? 'Exit full screen' : 'Full screen'}
+			icon={full ? Minimize2 : Fullscreen}
+			onclick={toggleFull}
+		/>
 		<Button
 			variant="ghost"
 			size="icon-sm"
@@ -214,7 +352,7 @@
 		></span>
 	</div>
 
-	{#if tabs.length > 1 || variant !== 'panel'}
+	{#if tabs.length > 1 || (variant !== 'panel' && !full)}
 		<div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Tabs">
 			{#each tabs as tab (tab.id)}
 				<span
@@ -253,10 +391,11 @@
 		</div>
 	{/if}
 
-	<div class={styles.screen()} style={aspect}>
+	<div class={styles.screen()} style={aspect} bind:this={screen}>
 		<canvas
 			bind:this={canvas}
 			class={styles.canvas()}
+			style={canvasTransform}
 			tabindex="0"
 			aria-label="Live view of the home browser. Click to interact; keys go to the page."
 			{@attach inputAttachment}

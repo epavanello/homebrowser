@@ -87,9 +87,13 @@ export class HomeBrowser {
 		}
 		hardenProfile(config.profileDir);
 		// A virtual display is ours alone: full screen. On a real desktop, an ordinary window.
+		// On Xvfb, X11 only: with WAYLAND_DISPLAY in the environment (a desktop session) Chrome
+		// would otherwise open on the machine's own screen
 		const windowArgs = config.startXvfb
-			? ['--kiosk', '--window-position=0,0']
+			? ['--kiosk', '--window-position=0,0', '--ozone-platform=x11']
 			: ['--window-position=40,40'];
+		const env = { ...process.env };
+		if (config.startXvfb) delete env.WAYLAND_DISPLAY;
 		const { width, height } = config.screen;
 		this.#context = await chromium.launchPersistentContext(config.profileDir, {
 			executablePath: config.browserPath,
@@ -99,7 +103,7 @@ export class HomeBrowser {
 			locale: config.locale,
 			// Downloads are cancelled: nothing lands on the machine because a page asked
 			acceptDownloads: false,
-			env: { ...process.env },
+			env,
 			args: [
 				...windowArgs,
 				`--window-size=${width},${height}`,

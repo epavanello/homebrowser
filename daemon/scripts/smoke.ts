@@ -547,6 +547,62 @@ async function touchKeyboardFlows(fixture: string) {
 	if (SHOTS) await mobile.screenshot({ path: `${SHOTS}/phone.png` });
 	await mobile.touchscreen.tap(left + 900 * scale, top + 600 * scale); // empty page area
 	assert(!(await keyboardOpen()), 'a tap elsewhere closes the keyboard');
+
+	// Fit to the phone: the home browser lays the page out for a portrait screen
+	const viewportOf = async () => {
+		const shot = await callText('browser_screenshot');
+		const match = /\((\d+)×(\d+) CSS px\)/.exec(shot.text);
+		return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+	};
+	const initialSize = await viewportOf();
+	step(`viewport before fitting: ${JSON.stringify(initialSize)}`);
+	await mobile.getByRole('button', { name: 'Fit the page to my screen' }).click();
+	await mobile.waitForTimeout(2500);
+	const fittedSize = await viewportOf();
+	assert(
+		fittedSize && fittedSize.width <= 400 && fittedSize.height > fittedSize.width,
+		`fitted portrait viewport: ${JSON.stringify(fittedSize)}`
+	);
+
+	// Two-finger pinch: zooms the view locally, the page does not change
+	const cdp = await phone.newCDPSession(mobile);
+	const cx = box.x + box.width / 2;
+	const cy = box.y + box.height / 2;
+	const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', spread: number) =>
+		cdp.send('Input.dispatchTouchEvent', {
+			type,
+			touchPoints:
+				type === 'touchEnd'
+					? []
+					: [
+							{ x: cx - spread, y: cy, id: 1 },
+							{ x: cx + spread, y: cy, id: 2 }
+						]
+		});
+	await touch('touchStart', 20);
+	for (const spread of [40, 60, 80, 100]) await touch('touchMove', spread);
+	await touch('touchEnd', 0);
+	const transform = await canvas.evaluate((element) => (element as HTMLElement).style.transform);
+	assert(/scale\(([2-9]|[1-9]\.\d)/.test(transform), `pinch zooms the view: "${transform}"`);
+	const unchanged = await viewportOf();
+	assert(unchanged?.width === fittedSize.width, 'the pinch did not touch the page');
+
+	// Full screen (on iPhone: the view fills the screen, no Fullscreen API needed)
+	await mobile.getByRole('button', { name: 'Full screen' }).click();
+	const position = await mobile.evaluate(
+		() => getComputedStyle(document.querySelector('[data-slot=live-view]')!).position
+	);
+	assert(position === 'fixed', `full screen fills the window (${position})`);
+	if (SHOTS) await mobile.screenshot({ path: `${SHOTS}/phone-full.png` });
+	await mobile.getByRole('button', { name: 'Exit full screen' }).click();
+
+	await mobile.getByRole('button', { name: 'Back to the browser window size' }).click();
+	await mobile.waitForTimeout(2500);
+	const restored = await viewportOf();
+	assert(
+		restored?.width === initialSize?.width && restored?.height === initialSize?.height,
+		`back to the window size: ${JSON.stringify(restored)} (was ${JSON.stringify(initialSize)})`
+	);
 	await phone.close();
 	await new Promise((done) => setTimeout(done, 9000));
 	const typed = await callText('browser_snapshot');
@@ -555,6 +611,7 @@ async function touchKeyboardFlows(fixture: string) {
 		`soft-keyboard text reached the page: ${typed.text.slice(0, 600)}`
 	);
 	step('phone: tap on a field opens the keyboard, typing reaches the page, tap outside closes it');
+	step('phone: fit to screen (portrait viewport), local pinch zoom, full screen, back to window');
 }
 
 /**

@@ -50,8 +50,12 @@ di toolkien: ogni client MCP lavora su una macchina e la cambia con il tool `mac
 - **Vista live fluida e "vera"**: screencast CDP (JPEG solo quando la pagina cambia, con
   controllo di flusso) su canvas; mouse (pressioni, trascinamenti, doppio click), rotella,
   tastiera completa, incolla, touch (tap = click, swipe = scroll, pressione lunga = tasto destro)
-  e tastiera del telefono. Gli eventi arrivano a Chrome come input utente fidato. Mentre usi la
-  vista live l'agente si ferma.
+  e tastiera del telefono (si apre da sola toccando un campo di testo). Gli eventi arrivano a
+  Chrome come input utente fidato. Mentre usi la vista live l'agente si ferma.
+- **Sul telefono**: pinch-zoom e trascinamento con due dita (solo sulla tua vista), *Adatta al
+  mio schermo* (la pagina si impagina in verticale per il tuo display, finché guardi), *Schermo
+  intero* (nel pannello di Claude lo chiede all'app; sul sito riempie lo schermo; aggiungendo il
+  sito alla schermata Home si apre come app senza barre di Safari).
 - **I segreti non tornano al modello**: i valori di password/carte/OTP vengono redatti dagli
   snapshot e dal testo, e mascherati negli screenshot (gli snapshot accessibili di Chrome
   includerebbero il valore dei campi password).

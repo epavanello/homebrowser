@@ -20,6 +20,15 @@
 		return data.socketUrl;
 	}
 
+	/** Full screen inside the chat, when the host offers it (MCP Apps display modes) */
+	async function hostFullscreen(on: boolean): Promise<boolean> {
+		const modes = app.getHostContext()?.availableDisplayModes ?? [];
+		const wanted = on ? 'fullscreen' : 'inline';
+		if (!modes.includes(wanted)) return on;
+		const result = await app.requestDisplayMode({ mode: wanted });
+		return result.mode === 'fullscreen';
+	}
+
 	const openSite = () =>
 		siteUrl && machine && app.openLink({ url: `${siteUrl}/m/${machine.slug}/live` });
 </script>
@@ -33,5 +42,5 @@
 			>
 		{/if}
 	</div>
-	<LiveView variant="panel" {getSocketUrl} {siteUrl} />
+	<LiveView variant="panel" {getSocketUrl} {siteUrl} {hostFullscreen} />
 </div>

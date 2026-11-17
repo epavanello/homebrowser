@@ -56,6 +56,11 @@ const humanInput = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('nav'), action: z.enum(['back', 'forward', 'reload']) }),
 	z.object({ type: z.literal('go'), url: z.url({ protocol: /^https?$/ }).max(2000) }),
 	z.object({
+		type: z.literal('viewport'),
+		width: z.number().int().min(100).max(4000).optional(),
+		height: z.number().int().min(100).max(4000).optional()
+	}),
+	z.object({
 		type: z.literal('tab'),
 		action: z.enum(['select', 'new', 'close']),
 		tabId: z.string().max(16).optional()

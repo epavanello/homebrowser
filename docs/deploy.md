@@ -70,6 +70,9 @@ pnpm daemon:install                      # controlla .env, browser e display, po
 pnpm daemon:logs                         # "[link] connected to wss://…/daemon"
 ```
 
+- Su Linux il browser gira sempre su uno **Xvfb privato** a schermo intero, anche se la macchina
+  ha un desktop (il Pi con monitor): così non compare sullo schermo e non dipende dalla sessione
+  grafica. `START_XVFB=false` lo mostra invece come finestra sul desktop.
 - Linux: servizio systemd **utente** `homebrowser-daemon` (come i servizi `claude-rc-*`), con
   `Restart=always`, `MemoryHigh=2G`. Per farlo partire al boot senza login:
   `sudo loginctl enable-linger $USER`.

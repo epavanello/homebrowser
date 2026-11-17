@@ -7,7 +7,13 @@
  * socket has drained, so a slow link lowers the frame rate instead of building a backlog.
  */
 import type { CDPSession, Page } from 'patchright';
-import { encodeFrame, type FieldBox, type HumanInput, type MouseButton } from 'protocol';
+import {
+	encodeFrame,
+	VIEWPORT_LIMITS,
+	type FieldBox,
+	type HumanInput,
+	type MouseButton
+} from 'protocol';
 import type { HomeBrowser } from './browser.ts';
 
 type FrameOptions = { maxWidth: number; maxHeight: number; quality: number };
@@ -76,6 +82,8 @@ export class LiveView {
 	#lastScan = 0;
 	#scanTimer: NodeJS.Timeout | null = null;
 	#lastFields = '';
+	/** Viewport fitted to a viewer's screen, applied to whichever tab is active */
+	#fitted: { width: number; height: number } | null = null;
 	#options: FrameOptions | null = null;
 	#session: CDPSession | null = null;
 	#page: Page | null = null;
@@ -153,6 +161,9 @@ export class LiveView {
 	async stop(): Promise<void> {
 		this.#options = null;
 		this.#lastFields = '';
+		// Nobody watches any more: the agent works in the normal window again
+		if (this.#fitted && this.#session) await this.#applyViewport(this.#session, null);
+		this.#fitted = null;
 		await this.#detach();
 	}
 
@@ -171,6 +182,7 @@ export class LiveView {
 					'Page.screencastFrame',
 					(frame: ScreencastFrame) => void this.#onFrame(session, page, frame)
 				);
+				if (this.#fitted) await this.#applyViewport(session, this.#fitted);
 				await session.send('Page.startScreencast', {
 					format: 'jpeg',
 					quality: options.quality,
@@ -228,8 +240,43 @@ export class LiveView {
 
 	#inputCache: { page: Page; session: CDPSession } | null = null;
 
+	/**
+	 * Device-metrics override: the page lays out for the given CSS size (the screen reported to
+	 * the page grows to contain it, so sizes stay consistent). `null` clears it.
+	 */
+	async #applyViewport(session: CDPSession, size: { width: number; height: number } | null) {
+		if (!size) {
+			await session.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+			return;
+		}
+		const { width, height } = this.#browser.config.screen;
+		await session
+			.send('Emulation.setDeviceMetricsOverride', {
+				width: size.width,
+				height: size.height,
+				deviceScaleFactor: 0,
+				mobile: false,
+				screenWidth: Math.max(width, size.width),
+				screenHeight: Math.max(height, size.height)
+			})
+			.catch(() => {});
+	}
+
 	async input(input: HumanInput): Promise<void> {
 		switch (input.type) {
+			case 'viewport': {
+				const clamp = (value: number) =>
+					Math.round(Math.min(VIEWPORT_LIMITS.max, Math.max(VIEWPORT_LIMITS.min, value)));
+				this.#fitted =
+					input.width && input.height
+						? { width: clamp(input.width), height: clamp(input.height) }
+						: null;
+				const session = await this.#inputSession();
+				if (session) await this.#applyViewport(session, this.#fitted);
+				this.#lastFields = '';
+				this.#scheduleScan();
+				return;
+			}
 			case 'nav': {
 				const page = this.#browser.activePage();
 				if (!page) return;

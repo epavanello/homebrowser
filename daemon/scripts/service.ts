@@ -77,7 +77,7 @@ function checks(native: boolean): void {
 	if (!browser)
 		fail('No Chrome or Chromium found. Install Google Chrome (or set BROWSER_PATH in .env).');
 	console.log(`✓ browser: ${browser}`);
-	if (!isMac && !env.DISPLAY && env.START_XVFB !== 'false') {
+	if (!isMac && env.START_XVFB !== 'false') {
 		const xvfb = spawnSync('sh', ['-c', 'command -v Xvfb']).status === 0;
 		if (!xvfb)
 			fail(

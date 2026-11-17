@@ -9,7 +9,11 @@ import { App, type McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-w
 import { mount } from 'svelte';
 import Panel from './panel.svelte';
 
-const app = new App({ name: 'homebrowser-live', version: '0.1.0' }, {}, { autoResize: true });
+const app = new App(
+	{ name: 'homebrowser-live', version: '0.1.0' },
+	{ availableDisplayModes: ['inline', 'fullscreen'] },
+	{ autoResize: true }
+);
 
 const applyTheme = (context: McpUiHostContext | undefined) => {
 	if (context?.theme) document.documentElement.classList.toggle('dark', context.theme === 'dark');

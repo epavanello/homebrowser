@@ -50,7 +50,13 @@ export function attachInput(
 	 * A finger tap at (x, y) on the frame. Called synchronously inside the touch event: the
 	 * only moment a mobile browser lets the page open its keyboard.
 	 */
-	onTap?: (at: { x: number; y: number }) => void
+	onTap?: (at: { x: number; y: number }) => void,
+	/**
+	 * Local zoom of the view (never sent to the page): two-finger pinch/pan on touch screens,
+	 * Ctrl+wheel (trackpad pinch) on desktops. `factor` multiplies the zoom around (cx, cy)
+	 * (client px); (dx, dy) pans.
+	 */
+	onZoom?: (gesture: { factor: number; cx: number; cy: number; dx: number; dy: number }) => void
 ): () => void {
 	let pendingMove: PointerEvent | null = null;
 	let lastClick = { at: 0, x: 0, y: 0, count: 0 };
@@ -63,6 +69,17 @@ export function attachInput(
 		moved: boolean;
 		timer: number;
 	} | null = null;
+	/** Fingers on the view, for the two-finger zoom/pan gesture */
+	const fingers = new Map<number, { x: number; y: number }>();
+	let pinch: { distance: number; cx: number; cy: number } | null = null;
+	const pinchOf = () => {
+		const [a, b] = [...fingers.values()];
+		return {
+			distance: Math.hypot(a!.x - b!.x, a!.y - b!.y),
+			cx: (a!.x + b!.x) / 2,
+			cy: (a!.y + b!.y) / 2
+		};
+	};
 
 	const point = (event: { clientX: number; clientY: number }) => {
 		const size = frameSize();
@@ -96,7 +113,15 @@ export function attachInput(
 		if (!at) return;
 		event.preventDefault();
 		if (event.pointerType === 'touch') {
-			if (touch) return;
+			fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+			if (fingers.size === 2 && onZoom) {
+				// A second finger: this is a zoom/pan gesture, not a tap or a scroll
+				if (touch) clearTimeout(touch.timer);
+				touch = null;
+				pinch = pinchOf();
+				return;
+			}
+			if (touch || fingers.size > 1) return;
 			touch = {
 				id: event.pointerId,
 				startX: event.clientX,
@@ -158,6 +183,21 @@ export function attachInput(
 
 	function onPointerMove(event: PointerEvent) {
 		if (event.pointerType === 'touch') {
+			if (fingers.has(event.pointerId))
+				fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+			if (pinch && fingers.size >= 2) {
+				event.preventDefault();
+				const next = pinchOf();
+				onZoom?.({
+					factor: next.distance / Math.max(1, pinch.distance),
+					cx: next.cx,
+					cy: next.cy,
+					dx: next.cx - pinch.cx,
+					dy: next.cy - pinch.cy
+				});
+				pinch = next;
+				return;
+			}
 			if (!touch || touch.id !== event.pointerId) return;
 			event.preventDefault();
 			const dx = event.clientX - touch.lastX;
@@ -180,6 +220,11 @@ export function attachInput(
 
 	function onPointerUp(event: PointerEvent) {
 		if (event.pointerType === 'touch') {
+			fingers.delete(event.pointerId);
+			if (pinch) {
+				if (fingers.size < 2) pinch = null;
+				return;
+			}
 			if (!touch || touch.id !== event.pointerId) return;
 			clearTimeout(touch.timer);
 			const tapped = !touch.moved;
@@ -208,6 +253,18 @@ export function attachInput(
 	}
 
 	function onWheel(event: WheelEvent) {
+		// Ctrl+wheel (and trackpad pinch, which browsers report as Ctrl+wheel) zooms the view
+		if (event.ctrlKey && onZoom) {
+			event.preventDefault();
+			onZoom({
+				factor: Math.exp(-event.deltaY * 0.01),
+				cx: event.clientX,
+				cy: event.clientY,
+				dx: 0,
+				dy: 0
+			});
+			return;
+		}
 		const at = point(event);
 		if (!at) return;
 		event.preventDefault();

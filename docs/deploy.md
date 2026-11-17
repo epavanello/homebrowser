@@ -20,7 +20,9 @@ aperte. I demoni si collegano al relay; l'ordine di avvio non conta.
    | `SERVICE_BASE64_64_AUTHSECRET` | `BETTER_AUTH_SECRET` | — |
    | `SERVICE_PASSWORD_OWNERKEY` | `SETUP_TOKEN`, la **chiave owner** | `/setup`, recupero |
 
-   Li leggi in **Environment Variables**. Puoi anche sovrascriverli impostando direttamente
+   Li leggi in **Environment Variables**. Coolify mette la porta nell'URL generato
+   (`https://host:3000`): il relay la toglie da solo, ma puoi anche impostare `ORIGIN` esplicito
+   (`https://browser.tuodominio.it`). Puoi anche sovrascriverli impostando direttamente
    `ORIGIN`, `BETTER_AUTH_SECRET`, `SETUP_TOKEN`. I token dei demoni non sono qui: sono per
    macchina, nella pagina *Machines* del relay.
 6. Opzionali: `APPROVALS_IN_CHAT=false` (approvi solo sul sito, vedi

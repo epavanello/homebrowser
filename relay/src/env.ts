@@ -1,5 +1,13 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
 
+/**
+ * Coolify writes the container port into its generated URL (`https://host:3000`, from the
+ * domain field `https://host:3000`), but the public site is on 443. An https origin never keeps
+ * port 3000. Same rule as `server.js`, which fixes it for adapter-node.
+ */
+const publicOrigin = (value: string) =>
+	value.replace(/\/+$/, '').replace(/^(https:\/\/[^/:]+):3000$/, '$1');
+
 /** Optional string: unset and empty both become `undefined` */
 const optional = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
 
@@ -24,7 +32,7 @@ export const variables = defineEnvVars({
 	ORIGIN: {
 		description:
 			'Public origin of the relay, without trailing slash (e.g. `https://browser.example.com`). Also the OAuth issuer and the base of the MCP resource `${ORIGIN}/mcp`.',
-		schema: (value) => (value?.trim() || 'http://localhost:5173').replace(/\/+$/, '')
+		schema: (value) => publicOrigin(value?.trim() || 'http://localhost:5173')
 	},
 	DATABASE_URL: {
 		description:

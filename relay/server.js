@@ -2,7 +2,17 @@
 // SvelteKit has no WebSocket support, so `upgrade` requests are handed to the hub, which the
 // server hooks registered on `globalThis` while the handler initialised.
 import { createServer } from 'node:http';
-import { handler } from './build/handler.js';
+
+// Coolify's generated URL carries the container port (`https://host:3000`); the public origin
+// is on 443. adapter-node reads ORIGIN itself, so fix it before loading the handler (src/env.ts
+// applies the same rule to the app).
+if (process.env.ORIGIN) {
+	process.env.ORIGIN = process.env.ORIGIN.replace(/\/+$/, '').replace(
+		/^(https:\/\/[^/:]+):3000$/,
+		'$1'
+	);
+}
+const { handler } = await import('./build/handler.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';

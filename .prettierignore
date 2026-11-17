@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+relay/build
+relay/.svelte-kit
+relay/drizzle
+relay/src/lib/server/mcp/app.generated.html
+relay/src/lib/server/db/schema/auth.ts
+relay/src/lib/components/ui

@@ -1,0 +1,9 @@
+node_modules
+/.svelte-kit
+/build
+/src/lib/server/mcp/app.generated.html
+.env
+.env.*
+!.env.example
+*.db
+vite.config.*.timestamp-*

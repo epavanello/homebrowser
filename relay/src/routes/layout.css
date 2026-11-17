@@ -1,0 +1,3 @@
+/* The site: Inter, then the shared theme (also used by the chat panel, `src/app/app.css`) */
+@import '@fontsource-variable/inter';
+@import '../lib/styles/theme.css';

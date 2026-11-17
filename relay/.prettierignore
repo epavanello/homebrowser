@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+build
+.svelte-kit
+drizzle
+src/lib/server/mcp/app.generated.html
+src/lib/server/db/schema/auth.ts
+src/lib/components/ui

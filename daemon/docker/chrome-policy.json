@@ -1,0 +1,13 @@
+{
+	"PasswordManagerEnabled": false,
+	"PasswordLeakDetectionEnabled": false,
+	"AutofillCreditCardEnabled": false,
+	"PaymentMethodQueryEnabled": false,
+	"DefaultBrowserSettingEnabled": false,
+	"MetricsReportingEnabled": false,
+	"PromotionalTabsEnabled": false,
+	"BrowserSignin": 0,
+	"SyncDisabled": true,
+	"TranslateEnabled": false,
+	"DownloadRestrictions": 3
+}

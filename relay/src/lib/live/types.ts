@@ -1,0 +1,47 @@
+/**
+ * The live-view protocol between the relay and a viewer (relay site or chat panel). Frames are
+ * binary messages (`decodeFrame` from `protocol`); everything else is JSON.
+ */
+import type { ActionReview, BrowserState, HumanInput } from 'protocol';
+
+export type LiveApproval = {
+	id: string;
+	status: 'pending' | 'approved' | 'rejected' | 'expired' | 'done' | 'failed';
+	summary: string;
+	reasons: string[];
+	url: string;
+	host: string;
+	/** The agent's own words: shown as such */
+	intent: string | null;
+	clientName: string | null;
+	createdAt: number;
+	expiresAt: number;
+	screenshot: string | null;
+	box: ActionReview['box'];
+};
+
+export type LiveHandoff = {
+	id: string;
+	status: 'open' | 'done' | 'cancelled' | 'expired';
+	reason: string;
+	clientName: string | null;
+	createdAt: number;
+	note: string | null;
+};
+
+export type LiveState = {
+	type: 'state';
+	via: 'chat' | 'web';
+	daemon: { online: boolean; browser: string | null };
+	browser: BrowserState | null;
+	approvals: LiveApproval[];
+	handoff: LiveHandoff | null;
+	canApprove: boolean;
+};
+
+export type LiveNotice = { type: 'notice'; level: 'info' | 'error'; message: string };
+
+export type ViewerMessage =
+	| { type: 'input'; input: HumanInput }
+	| { type: 'approval'; id: string; decision: 'approve' | 'reject' }
+	| { type: 'handoff'; id: string; action: 'done' | 'cancel'; note?: string };

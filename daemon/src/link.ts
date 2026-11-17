@@ -1,0 +1,152 @@
+/**
+ * The daemon's only network link: an outgoing WebSocket to the relay. Reconnects forever with
+ * backoff; the relay pings every 20 s, so a silent link is torn down and redialled.
+ */
+import WebSocket from 'ws';
+import {
+	PROTOCOL_VERSION,
+	type BrowserState,
+	type DaemonMessage,
+	type MethodName,
+	type RelayMessage
+} from 'protocol';
+import type { Agent } from './agent.ts';
+import type { HomeBrowser } from './browser.ts';
+import { RpcFailure, toRpcError } from './errors.ts';
+import { LiveView } from './screencast.ts';
+
+const PING_TIMEOUT_MS = 60_000;
+
+export class RelayLink {
+	#browser: HomeBrowser;
+	#agent: Agent;
+	#socket: WebSocket | null = null;
+	#live: LiveView;
+	#attempt = 0;
+	#watchdog: NodeJS.Timeout | null = null;
+
+	constructor(browser: HomeBrowser, agent: Agent) {
+		this.#browser = browser;
+		this.#agent = agent;
+		this.#live = new LiveView(
+			browser,
+			(frame) => {
+				if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(frame, { binary: true });
+			},
+			() => this.#socket?.bufferedAmount ?? 0
+		);
+		browser.onState((state) => this.#send({ t: 'state', state }));
+	}
+
+	start(): void {
+		this.#connect();
+	}
+
+	#connect(): void {
+		const { relayUrl, token } = this.#browser.config;
+		const socket = new WebSocket(relayUrl, {
+			headers: { Authorization: `Bearer ${token}` },
+			handshakeTimeout: 15_000,
+			maxPayload: 4 * 1024 * 1024
+		});
+		this.#socket = socket;
+
+		socket.on('open', async () => {
+			this.#attempt = 0;
+			console.log(`[link] connected to ${relayUrl}`);
+			this.#armWatchdog();
+			const state: BrowserState = await this.#browser.state();
+			this.#send({ t: 'hello', version: PROTOCOL_VERSION, browser: this.#browser.version, state });
+		});
+		socket.on('ping', () => this.#armWatchdog());
+		socket.on('message', (data, isBinary) => {
+			if (isBinary) return;
+			let message: RelayMessage;
+			try {
+				message = JSON.parse(data.toString()) as RelayMessage;
+			} catch {
+				return;
+			}
+			void this.#handle(message);
+		});
+		socket.on('unexpected-response', (_request, response) => {
+			console.error(`[link] relay refused the connection: HTTP ${response.statusCode}`);
+		});
+		socket.on('error', (cause) => console.error(`[link] ${cause.message}`));
+		socket.on('close', () => {
+			if (this.#socket !== socket) return;
+			this.#socket = null;
+			if (this.#watchdog) clearTimeout(this.#watchdog);
+			// Nobody can watch without a relay: stop encoding frames
+			void this.#live.stop();
+			const delay = Math.min(30_000, 1000 * 2 ** this.#attempt++) + Math.random() * 500;
+			console.log(`[link] disconnected, retrying in ${Math.round(delay / 1000)} s`);
+			setTimeout(() => this.#connect(), delay);
+		});
+	}
+
+	#armWatchdog(): void {
+		if (this.#watchdog) clearTimeout(this.#watchdog);
+		this.#watchdog = setTimeout(() => {
+			console.error('[link] no ping from the relay, reconnecting');
+			this.#socket?.terminate();
+		}, PING_TIMEOUT_MS);
+	}
+
+	#send(message: DaemonMessage): void {
+		if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
+	}
+
+	async #handle(message: RelayMessage): Promise<void> {
+		if (message.t === 'ping') return this.#send({ t: 'pong' });
+		if (message.t === 'input') {
+			await this.#live.input(message.input).catch((cause) => {
+				console.error(
+					'[live] input failed',
+					cause instanceof Error ? cause.message.split('\n')[0] : cause
+				);
+			});
+			return;
+		}
+		try {
+			const result = await this.#call(message.method, message.params as Record<string, unknown>);
+			this.#send({ t: 'result', id: message.id, ok: true, result });
+		} catch (cause) {
+			const error = toRpcError(cause);
+			if (error.code === 'BROWSER') console.error(`[rpc] ${message.method}: ${error.message}`);
+			this.#send({ t: 'result', id: message.id, ok: false, error });
+		}
+	}
+
+	async #call(method: MethodName, params: Record<string, unknown>): Promise<unknown> {
+		const tabId = typeof params.tabId === 'string' ? params.tabId : undefined;
+		switch (method) {
+			case 'state':
+				return this.#browser.state();
+			case 'snapshot':
+				return this.#agent.snapshot(tabId);
+			case 'read':
+				return this.#agent.read(tabId);
+			case 'screenshot':
+				return this.#agent.screenshot(tabId, params.fullPage === true);
+			case 'act':
+				return this.#agent.act(params.action as never, tabId);
+			case 'confirm':
+				return this.#agent.confirm(String(params.pendingId));
+			case 'discard':
+				return { discarded: this.#agent.discard(String(params.pendingId)) };
+			case 'view.start':
+				await this.#live.start({
+					maxWidth: Number(params.maxWidth) || 1280,
+					maxHeight: Number(params.maxHeight) || 800,
+					quality: Number(params.quality) || this.#browser.config.frameQuality
+				});
+				return { ok: true };
+			case 'view.stop':
+				await this.#live.stop();
+				return { ok: true };
+			default:
+				throw new RpcFailure('BAD_INPUT', `Unknown method ${String(method)}`);
+		}
+	}
+}

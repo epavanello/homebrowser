@@ -1,0 +1,14 @@
+{
+	"name": "protocol",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"exports": { ".": "./src/index.ts" },
+	"scripts": {
+		"check": "tsc --noEmit -p .",
+		"lint": "prettier --check .",
+		"format": "prettier --write .",
+		"test": "node --test src/*.test.ts"
+	},
+	"devDependencies": { "@types/node": "^24", "prettier": "^3.8.3", "typescript": "^6.0.3" }
+}

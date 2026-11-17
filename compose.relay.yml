@@ -1,0 +1,47 @@
+# Homebrowser RELAY: the public half, for a VPS (Coolify).
+#
+#   Coolify: New resource → Docker Compose (this repo, file `compose.relay.yml`). Coolify fills
+#   the SERVICE_* variables itself: a domain with HTTPS for the relay and random secrets. Open
+#   the resource's Environment Variables to read DAEMON_TOKEN (for the Pi) and SETUP_TOKEN
+#   (your owner key). See docs/deploy.md.
+#
+#   Plain Docker (any VPS with a reverse proxy doing TLS):
+#     cp deploy/relay.env.example .env   # fill it
+#     docker compose -f compose.relay.yml up -d --build
+#
+# Only this container is public. It opens no connection towards your home: the Pi dials in.
+
+services:
+  relay:
+    build: { context: ., dockerfile: relay/Dockerfile }
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      # Coolify magic variables (ignored elsewhere): the domain of this service, routed to port
+      # 3000, and random secrets generated once and kept across deploys
+      SERVICE_URL_RELAY_3000:
+      ORIGIN: ${ORIGIN:-${SERVICE_URL_RELAY_3000:?set ORIGIN to the public https URL of the relay}}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-${SERVICE_BASE64_64_AUTHSECRET:?set BETTER_AUTH_SECRET}}
+      DAEMON_TOKEN: ${DAEMON_TOKEN:-${SERVICE_HEX_64_DAEMONTOKEN:?set DAEMON_TOKEN}}
+      SETUP_TOKEN: ${SETUP_TOKEN:-${SERVICE_PASSWORD_OWNERKEY:?set SETUP_TOKEN}}
+      OWNER_EMAIL: ${OWNER_EMAIL:-owner@homebrowser.local}
+      APPROVALS_IN_CHAT: ${APPROVALS_IN_CHAT:-true}
+      APPROVAL_TTL_MINUTES: ${APPROVAL_TTL_MINUTES:-10}
+      HUMAN_CONTROL_SECONDS: ${HUMAN_CONTROL_SECONDS:-8}
+      DATABASE_URL: file:/data/relay.db
+    volumes:
+      - relay-data:/data
+    # Without Coolify: a host reverse proxy (Caddy, nginx) forwards to this loopback port.
+    # Never 0.0.0.0: TLS belongs to the proxy.
+    ports: ['${RELAY_PUBLISH:-127.0.0.1:3480}:3000']
+    read_only: true
+    tmpfs: ['/tmp:rw,nosuid,nodev,size=32m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: ${RELAY_MEMORY:-512m}
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+volumes:
+  relay-data:

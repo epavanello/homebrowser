@@ -1,0 +1,238 @@
+/**
+ * The home browser: one persistent Chrome profile, headful on a virtual display (Xvfb), driven
+ * through patchright (Playwright with the automation leaks patched: no `Runtime.enable`, no
+ * `navigator.webdriver`, isolated evaluation worlds).
+ *
+ * Tabs get short stable ids (`t1`, `t2`, …). The active tab is the one the live view shows and
+ * the default target of agent actions; a popup or new tab becomes active when it opens.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium, type BrowserContext, type Page } from 'patchright';
+import type { BrowserState, TabInfo } from 'protocol';
+import type { Config } from './config.ts';
+import { RpcFailure } from './errors.ts';
+
+const DISPLAY = ':99';
+
+export class HomeBrowser {
+	#context: BrowserContext | null = null;
+	#xvfb: ChildProcess | null = null;
+	#ids = new WeakMap<Page, string>();
+	#pages = new Map<string, Page>();
+	#activeId: string | null = null;
+	#nextId = 1;
+	#stateTimer: NodeJS.Timeout | null = null;
+	#listeners = new Set<(state: BrowserState) => void>();
+	#activeListeners = new Set<(page: Page | null) => void>();
+	readonly config: Config;
+	version = 'unknown';
+
+	constructor(config: Config) {
+		this.config = config;
+	}
+
+	async start(): Promise<void> {
+		const { config } = this;
+		if (config.startXvfb) await this.#startXvfb();
+		mkdirSync(config.profileDir, { recursive: true });
+		// A crash leaves Chrome's lock behind and the next launch refuses the profile
+		for (const lock of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+			rmSync(join(config.profileDir, lock), { force: true });
+		}
+		const { width, height } = config.screen;
+		this.#context = await chromium.launchPersistentContext(config.profileDir, {
+			executablePath: config.browserPath,
+			headless: false,
+			// The window IS the viewport (no emulation): sizes stay consistent like a real browser
+			viewport: null,
+			locale: config.locale,
+			env: { ...process.env, DISPLAY: process.env.DISPLAY ?? DISPLAY },
+			args: [
+				'--kiosk',
+				`--window-size=${width},${height}`,
+				'--window-position=0,0',
+				'--no-first-run',
+				'--no-default-browser-check',
+				'--password-store=basic',
+				'--disable-dev-shm-usage',
+				`--lang=${config.locale}`
+			]
+		});
+		this.version = this.#context.browser()?.version() ?? 'chrome';
+		this.#context.on('page', (page) => this.#adopt(page, true));
+		for (const page of this.#context.pages()) this.#adopt(page, false);
+		if (this.#pages.size === 0) await this.#context.newPage();
+		const first = [...this.#pages.keys()][0]!;
+		this.#activeId ??= first;
+		const page = this.#pages.get(first)!;
+		if (page.url() === 'about:blank' && config.homeUrl !== 'about:blank') {
+			await page.goto(config.homeUrl).catch(() => {});
+		}
+		this.#context.on('close', () => {
+			console.error('[browser] closed, exiting so the container restarts it');
+			process.exit(1);
+		});
+	}
+
+	async stop(): Promise<void> {
+		await this.#context?.close().catch(() => {});
+		this.#xvfb?.kill();
+	}
+
+	async #startXvfb(): Promise<void> {
+		const { width, height } = this.config.screen;
+		process.env.DISPLAY = DISPLAY;
+		this.#xvfb = spawn(
+			'Xvfb',
+			[DISPLAY, '-screen', '0', `${width}x${height}x24`, '-nolisten', 'tcp'],
+			{
+				stdio: 'ignore'
+			}
+		);
+		this.#xvfb.on('exit', (code) => {
+			console.error(`[xvfb] exited (${code}), exiting`);
+			process.exit(1);
+		});
+		await new Promise((resolve) => setTimeout(resolve, 500));
+	}
+
+	#adopt(page: Page, activate: boolean): void {
+		if (this.#ids.has(page)) return;
+		const id = `t${this.#nextId++}`;
+		this.#ids.set(page, id);
+		this.#pages.set(id, page);
+		page.on('close', () => {
+			this.#pages.delete(id);
+			if (this.#activeId === id) {
+				const next = [...this.#pages.keys()].at(-1) ?? null;
+				this.#activeId = next;
+				this.#emitActive();
+			}
+			this.#emitState();
+		});
+		page.on('framenavigated', (frame) => {
+			if (frame === page.mainFrame()) this.#emitState();
+		});
+		page.on('load', () => this.#emitState());
+		page.on('domcontentloaded', () => this.#emitState());
+		if (activate || this.#activeId === null) this.#setActive(id);
+		this.#emitState();
+	}
+
+	// ─── Tabs ───────────────────────────────────────────────────────────────────────────
+
+	idOf(page: Page): string | undefined {
+		return this.#ids.get(page);
+	}
+
+	get activeId(): string | null {
+		return this.#activeId;
+	}
+
+	/** The tab `tabId`, or the active one */
+	page(tabId?: string): Page {
+		const id = tabId ?? this.#activeId;
+		const page = id ? this.#pages.get(id) : undefined;
+		if (!page) {
+			throw new RpcFailure('NO_TAB', tabId ? `No tab ${tabId}. List tabs first.` : 'No open tab.');
+		}
+		return page;
+	}
+
+	activePage(): Page | null {
+		return this.#activeId ? (this.#pages.get(this.#activeId) ?? null) : null;
+	}
+
+	async newTab(url?: string): Promise<Page> {
+		if (!this.#context) throw new RpcFailure('BROWSER', 'The browser is not running.');
+		const page = await this.#context.newPage();
+		const id = this.#ids.get(page)!;
+		this.#setActive(id);
+		if (url) await page.goto(url, { waitUntil: 'domcontentloaded' });
+		return page;
+	}
+
+	async selectTab(tabId: string): Promise<Page> {
+		const page = this.page(tabId);
+		this.#setActive(tabId);
+		await page.bringToFront().catch(() => {});
+		return page;
+	}
+
+	async closeTab(tabId?: string): Promise<void> {
+		const page = this.page(tabId);
+		if (this.#pages.size === 1) {
+			// Never end with no tab: the live view and the agent always have a page
+			await page.goto('about:blank');
+			return;
+		}
+		await page.close();
+	}
+
+	#setActive(id: string): void {
+		if (this.#activeId === id) return;
+		this.#activeId = id;
+		this.#emitActive();
+		this.#emitState();
+	}
+
+	// ─── State ──────────────────────────────────────────────────────────────────────────
+
+	tabs(): TabInfo[] {
+		return [...this.#pages.entries()].map(([id, page]) => ({
+			id,
+			url: page.url(),
+			title: this.#titles.get(id) ?? '',
+			active: id === this.#activeId
+		}));
+	}
+
+	#titles = new Map<string, string>();
+
+	async state(): Promise<BrowserState> {
+		await Promise.all(
+			[...this.#pages.entries()].map(async ([id, page]) => {
+				const title = await page.title().catch(() => '');
+				this.#titles.set(id, title);
+			})
+		);
+		const viewport = await this.viewport();
+		return { tabs: this.tabs(), activeTabId: this.#activeId, viewport };
+	}
+
+	async viewport(): Promise<{ width: number; height: number }> {
+		const page = this.activePage();
+		if (!page) return this.config.screen;
+		const size = await page
+			.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+			.catch(() => null);
+		return size ?? this.config.screen;
+	}
+
+	onState(listener: (state: BrowserState) => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+
+	onActiveChange(listener: (page: Page | null) => void): () => void {
+		this.#activeListeners.add(listener);
+		return () => this.#activeListeners.delete(listener);
+	}
+
+	/** Coalesced: a navigation fires several events in a few milliseconds */
+	#emitState(): void {
+		if (this.#stateTimer) return;
+		this.#stateTimer = setTimeout(async () => {
+			this.#stateTimer = null;
+			const state = await this.state();
+			for (const listener of this.#listeners) listener(state);
+		}, 150);
+	}
+
+	#emitActive(): void {
+		const page = this.activePage();
+		for (const listener of this.#activeListeners) listener(page);
+	}
+}

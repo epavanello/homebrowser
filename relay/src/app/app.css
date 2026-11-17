@@ -1,0 +1,7 @@
+/* The chat panel (MCP App): the shared theme, system fonts (no font files in the single HTML) */
+@import '../lib/styles/theme.css';
+
+html,
+body {
+	background: transparent;
+}

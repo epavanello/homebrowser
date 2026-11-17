@@ -1,0 +1,16 @@
+{
+	"name": "homebrowser",
+	"private": true,
+	"type": "module",
+	"license": "AGPL-3.0-only",
+	"packageManager": "pnpm@10.32.1",
+	"scripts": {
+		"dev:relay": "pnpm --filter relay dev",
+		"dev:daemon": "pnpm --filter daemon dev",
+		"build": "pnpm -r build",
+		"check": "pnpm -r check",
+		"lint": "pnpm -r lint",
+		"format": "pnpm -r format",
+		"test": "pnpm -r test"
+	}
+}

@@ -1,0 +1,39 @@
+# Homebrowser DAEMON: the home half, for the Raspberry Pi 5 (or any Linux box, arm64/amd64).
+#
+#   cp deploy/daemon.env.example .env   # RELAY_URL and DAEMON_TOKEN from the relay
+#   docker compose -f compose.daemon.yml up -d --build
+#
+# It opens NO port: it dials out to the relay over HTTPS/WSS. The browser profile (cookies,
+# logins; never passwords) lives in the `browser-data` volume and survives updates.
+
+services:
+  daemon:
+    build: { context: ., dockerfile: daemon/Dockerfile }
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      RELAY_URL: ${RELAY_URL:?set RELAY_URL to the relay's https URL}
+      DAEMON_TOKEN: ${DAEMON_TOKEN:?set DAEMON_TOKEN (same value as on the relay)}
+      SCREEN_WIDTH: ${SCREEN_WIDTH:-1280}
+      SCREEN_HEIGHT: ${SCREEN_HEIGHT:-800}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-it-IT}
+      TZ: ${TZ:-Europe/Rome}
+      HOME_URL: ${HOME_URL:-about:blank}
+      BLOCKED_HOSTS: ${BLOCKED_HOSTS:-}
+      GUARD_CONFIRM_WORDS: ${GUARD_CONFIRM_WORDS:-}
+      GUARD_PAYMENT_HOSTS: ${GUARD_PAYMENT_HOSTS:-}
+      FRAME_QUALITY: ${FRAME_QUALITY:-70}
+    volumes:
+      - browser-data:/data
+    # Chrome needs shared memory; 1 GB keeps heavy pages from crashing tabs
+    shm_size: 1gb
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: ${DAEMON_MEMORY:-2g}
+    pids_limit: 1024
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+volumes:
+  browser-data:

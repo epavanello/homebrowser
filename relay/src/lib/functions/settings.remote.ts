@@ -4,16 +4,14 @@ import { z } from 'zod';
 import { auth } from '#lib/server/auth.ts';
 import { disconnectClient, listClients } from '#lib/server/clients.ts';
 import { requireUser } from '#lib/server/guards.ts';
-import { getActiveMachine, listMachines } from '#lib/server/machines.ts';
-import { applySwitch } from '#lib/server/mcp/index.ts';
+import { getActiveMachine } from '#lib/server/machines.ts';
 
 export const getSettings = query(async () => {
 	const user = requireUser();
 	const { request } = getRequestEvent();
-	const [passkeys, clients, machines] = await Promise.all([
+	const [passkeys, clients] = await Promise.all([
 		auth.api.listPasskeys({ headers: request.headers }),
-		listClients(user.id),
-		listMachines(user.id)
+		listClients(user.id)
 	]);
 	return {
 		email: user.email,
@@ -23,11 +21,10 @@ export const getSettings = query(async () => {
 			name: key.name ?? 'Passkey',
 			createdAt: key.createdAt ? new Date(key.createdAt) : null
 		})),
-		machines: machines.map((item) => ({ value: item.id, label: item.name })),
 		clients: await Promise.all(
 			clients.map(async (client) => ({
 				...client,
-				machineId: (await getActiveMachine(user.id, client.clientId))?.id ?? null
+				machine: (await getActiveMachine(user.id, client.clientId))?.name ?? null
 			}))
 		)
 	};
@@ -45,17 +42,3 @@ export const disconnect = command(z.string().max(500), async (clientId) => {
 	await disconnectClient(user.id, clientId);
 	void getSettings().refresh();
 });
-
-/** The human picks the machine a client uses (no confirmation needed: it is the human) */
-export const setClientMachine = command(
-	z.object({
-		clientId: z.string().max(500),
-		clientName: z.string().max(200),
-		machineId: z.string().max(64)
-	}),
-	async ({ clientId, clientName, machineId }) => {
-		const user = requireUser();
-		await applySwitch({ userId: user.id, clientId, clientName }, machineId, 'settings');
-		void getSettings().refresh();
-	}
-);

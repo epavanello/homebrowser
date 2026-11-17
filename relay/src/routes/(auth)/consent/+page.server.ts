@@ -1,41 +1,17 @@
 import { redirect } from '@sveltejs/kit';
 import { brand } from '#lib/brand.ts';
 import { describeClient, redirectOrigin, verifiedQuery } from '#lib/server/consent.ts';
-import { getActiveMachine, getMachine, listMachines } from '#lib/server/machines.ts';
-import { getSwitchRequest } from '#lib/server/mcp/index.ts';
+import { getActiveMachine, listMachines } from '#lib/server/machines.ts';
 import type { PageServerLoad } from './$types';
 
 /**
- * Two interactions share this page (it is the OAuth `loginPage` and `consentPage`, as in
- * Toolkien):
- * - `?<signed authorization query>`: an MCP client asks for access; the user picks its machine;
- * - `?switch=<id>`: an MCP client asks to switch machine and the user confirms here.
+ * Better Auth's login and consent page for MCP clients (signed authorization query). The user
+ * also picks the machine the client starts on; later changes go through `machine_switch`.
  */
 export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.user)
 		redirect(303, `/login?redirectTo=${encodeURIComponent(url.pathname + url.search)}`);
 	const userId = locals.user.id;
-
-	const switchId = url.searchParams.get('switch');
-	if (switchId) {
-		const request = getSwitchRequest(switchId, userId);
-		if (!request) return { mode: 'switch' as const, request: null };
-		const [from, to] = await Promise.all([
-			request.fromMachineId ? getMachine(userId, request.fromMachineId) : null,
-			getMachine(userId, request.toMachineId)
-		]);
-		return {
-			mode: 'switch' as const,
-			request: {
-				id: request.id,
-				status: request.status,
-				clientName: request.clientName,
-				from: from?.name ?? '(none)',
-				to: to?.name ?? 'Unknown machine',
-				expiresAt: request.expiresAt
-			}
-		};
-	}
 
 	const oauthQuery = url.search.slice(1);
 	const query = await verifiedQuery(oauthQuery);
@@ -47,7 +23,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		? [current, ...machines.filter((item) => item.id !== current.id)]
 		: machines;
 	return {
-		mode: 'oauth' as const,
 		oauthQuery,
 		client,
 		returnsTo: redirectOrigin(query),

@@ -124,8 +124,7 @@
 						<Mono value="/mcp" /> to sign in.
 					</li>
 					<li>
-						Each client starts on the machine you choose; ask it to switch (“use the office Mac”)
-						and confirm.
+						Each client starts on the machine you choose; ask it to switch (“use the office Mac”).
 					</li>
 				</ol>
 			</div>

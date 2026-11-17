@@ -6,9 +6,9 @@ IP e i tuoi login; tu intervieni solo quando serve (login, captcha, pagamenti) e
 ogni azione sensibile.
 
 **Monorepo, due pezzi**: il **relay** lo deployi su Coolify (che builda l'immagine da solo), il
-**demone** lo fai girare su ogni macchina, **nativo** (servizio systemd/launchd, consigliato)
-o in Docker. Più macchine per utente, come i workspace di toolkien: ogni client MCP lavora su
-una macchina, scelta quando lo colleghi e cambiabile solo con la tua conferma.
+**demone** lo fai girare su ogni macchina, **nativo** (servizio systemd/launchd, il default) o in
+Docker: lo scegli con `DAEMON_MODE` nel suo `.env`. Più macchine per utente, come i workspace
+di toolkien: ogni client MCP lavora su una macchina e la cambia con il tool `machine_switch`.
 
 ```
  Claude (web, desktop, mobile, Code)
@@ -33,9 +33,9 @@ una macchina, scelta quando lo colleghi e cambiabile solo con la tua conferma.
 ## Cosa fa
 
 - **Più macchine** (*Machines* nel relay): ognuna ha il suo token per il demone, mostrato una
-  volta sola. Il client MCP lavora sulla macchina scelta nel consenso OAuth; `machine_list` le
-  mostra, `machine_switch` chiede di cambiarla e **tu confermi** (dialogo nel client se supporta
-  l'elicitation, altrimenti un link). Dalle *Settings* scegli tu la macchina di ogni client.
+  volta sola. Il client MCP parte sulla macchina scelta nel consenso OAuth; `machine_list` le
+  mostra, `machine_switch` cambia quella attiva. La conferma è quella della tool call nel client
+  (o in toolkien, se colleghi lì questo server): nessuna approvazione in più.
 - **L'agente lavora da solo** con 13 tool: `browser_navigate`, `browser_snapshot` (albero
   accessibile con ref `[ref=e12]`), `browser_click` / `type` / `select` / `press` / `scroll` /
   `wait`, `browser_read` (testo), `browser_screenshot`, `browser_tabs`, `browser_handoff`,
@@ -66,10 +66,10 @@ una macchina, scelta quando lo colleghi e cambiabile solo con la tua conferma.
    variabili d'ambiente in Coolify) e aggiungi una **passkey**.
 3. Nel relay, **Machines → Add machine** ("Raspberry Pi di casa"): copia le righe `.env` col
    token (mostrato una volta).
-4. **Demone sulla macchina** (nativo): `git clone … && pnpm install`, incolla le righe in
-   `daemon/.env`, poi `pnpm daemon:install` (servizio systemd utente su Linux/Pi, LaunchAgent su
-   Mac; su un Pi senza monitor serve `sudo apt install xvfb`). In Docker invece:
-   `docker compose -f compose.daemon.yml up -d --build`.
+4. **Demone sulla macchina**: `git clone … && pnpm install`, `cp daemon/.env.example
+   daemon/.env`, incolla le righe, poi `pnpm daemon:install`. Con `DAEMON_MODE=native` (default)
+   installa un servizio systemd utente (Linux/Pi) o un LaunchAgent (Mac); su un Pi senza monitor
+   serve `sudo apt install xvfb`. Con `DAEMON_MODE=docker` lancia `compose.daemon.yml`.
 5. **Claude**: Impostazioni → Connettori → *Aggiungi connettore personalizzato* →
    `https://<relay>/mcp` → Connetti (login con passkey, scegli la macchina). Claude Code:
    `claude mcp add --transport http homebrowser https://<relay>/mcp`.
@@ -103,6 +103,6 @@ pnpm dev:daemon
 Controlli: `pnpm check`, `pnpm lint`, `pnpm test`. Test end-to-end (relay + demone avviati):
 `node daemon/scripts/smoke.ts` (vedi l'intestazione del file) — esegue setup owner, crea due
 macchine e avvia un demone nativo, OAuth come Claude (DCR + PKCE), tutti i tool, il cambio di
-macchina (`machine_switch` + conferma, Settings), la guardia, approvazioni dal sito e dalla chat (host MCP
+macchina (`machine_list`, `machine_switch`), la guardia, approvazioni dal sito e dalla chat (host MCP
 Apps di test in `relay/scripts/app-host`), handoff con input reale dalla vista live, e verifica
 che una password digitata dall'utente non arrivi mai all'agente.

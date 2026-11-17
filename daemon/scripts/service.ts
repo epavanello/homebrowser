@@ -1,7 +1,9 @@
 /**
- * Runs the daemon natively as a background service, no Docker:
- * - Linux (Raspberry Pi OS, Debian, Ubuntu): a systemd USER service, like `claude-rc-*`;
- * - macOS: a LaunchAgent.
+ * Installs and manages the daemon as a background service. `DAEMON_MODE` in `daemon/.env`
+ * picks how it runs (the same `.env` serves both):
+ * - `native` (default): no Docker. Linux (Raspberry Pi OS, Debian, Ubuntu): a systemd USER
+ *   service, like `claude-rc-*`; macOS: a LaunchAgent. Lighter and faster, less isolated.
+ * - `docker`: `compose.daemon.yml` (Chrome in a container, managed policies). Heavier, isolated.
  *
  *   pnpm daemon:install     # checks .env, browser and display, then installs and starts
  *   pnpm daemon:status
@@ -24,6 +26,8 @@ const UNIT = join(homedir(), '.config/systemd/user', `${NAME}.service`);
 const PLIST = join(homedir(), 'Library/LaunchAgents', `${LABEL}.plist`);
 const MAC_LOG = join(homedir(), 'Library/Logs', `${NAME}.log`);
 
+const COMPOSE = join(DAEMON_DIR, '..', 'compose.daemon.yml');
+
 const command = process.argv[2] ?? 'install';
 const isMac = platform() === 'darwin';
 
@@ -41,14 +45,12 @@ function readEnv(): Record<string, string> {
 	const env: Record<string, string> = {};
 	for (const line of readFileSync(ENV_FILE, 'utf8').split('\n')) {
 		const match = /^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-		if (match) env[match[1]!] = match[2]!.replace(/^["']|["']$/g, '').replace(/\s+#.*$/, '');
+		if (match) env[match[1]!] = match[2]!.replace(/^["']|["']$/g, '').replace(/(^|\s+)#.*$/, '');
 	}
 	return env;
 }
 
-function checks(): void {
-	const [major] = process.versions.node.split('.').map(Number);
-	if (major! < 24) fail(`Node ${process.versions.node}: the daemon needs Node 24 or newer.`);
+function checks(native: boolean): void {
 	const env = readEnv();
 	if (!env.RELAY_URL) fail('RELAY_URL is empty in daemon/.env.');
 	if (!env.DAEMON_TOKEN?.startsWith('hb_')) {
@@ -57,6 +59,9 @@ function checks(): void {
 		);
 	}
 	console.log(`✓ .env: relay ${env.RELAY_URL}, token hb_…${env.DAEMON_TOKEN.slice(-4)}`);
+	if (!native) return;
+	const [major] = process.versions.node.split('.').map(Number);
+	if (major! < 24) fail(`Node ${process.versions.node}: the daemon needs Node 24 or newer.`);
 	if (!existsSync(join(DAEMON_DIR, 'node_modules/patchright'))) {
 		fail('Dependencies missing: run `pnpm install` in the repository first.');
 	}
@@ -151,9 +156,36 @@ function installMac(): void {
 	console.log(`✓ installed ${PLIST}\n  logs: ${MAC_LOG}`);
 }
 
+const mode = existsSync(ENV_FILE) ? (readEnv().DAEMON_MODE ?? 'native') : 'native';
+if (mode !== 'native' && mode !== 'docker')
+	fail(`DAEMON_MODE must be native or docker, not ${mode}.`);
+
+/** `docker compose` with the daemon's own .env (RELAY_URL, DAEMON_TOKEN, options) */
+const compose = (...args: string[]) =>
+	spawnSync('docker', ['compose', '-f', COMPOSE, '--env-file', ENV_FILE, ...args], {
+		stdio: 'inherit'
+	});
+
+if (mode === 'docker') {
+	if (command === 'install') {
+		checks(false);
+		// A native service left from before would run a second browser with the same token
+		if (existsSync(UNIT) || existsSync(PLIST)) {
+			fail(
+				'A native service is installed: run `pnpm daemon:uninstall` with DAEMON_MODE=native first.'
+			);
+		}
+		process.exit(compose('up', '-d', '--build').status ?? 1);
+	}
+	if (command === 'uninstall') process.exit(compose('down').status ?? 1);
+	if (command === 'status') process.exit(compose('ps').status ?? 1);
+	if (command === 'logs') process.exit(compose('logs', '-f').status ?? 1);
+	fail(`Unknown command ${command}: install, uninstall, status, logs`);
+}
+
 switch (command) {
 	case 'install':
-		checks();
+		checks(true);
 		if (isMac) installMac();
 		else installLinux();
 		break;

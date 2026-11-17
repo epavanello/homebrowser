@@ -515,9 +515,8 @@ console.log('\nSMOKE OK');
 process.exit(0);
 
 /**
- * Toolkien's workspace switch, for machines: the agent asks, the owner confirms (here through
- * the link, the path of 2025-era clients like Claude today); the owner can also pick the
- * machine of a client in Settings.
+ * Machines, like Toolkien's workspaces: machine_list shows them, machine_switch changes the one
+ * this client drives (approving the tool call is the confirmation: no extra round).
  */
 async function machineFlows() {
 	const listed = await callText('machine_list');
@@ -528,35 +527,21 @@ async function machineFlows() {
 	);
 	step('machine_list: Casa active and online, Ufficio offline');
 
-	const asked = await callText('machine_switch', { machine: 'ufficio' });
-	const link = /(https?:\/\/\S+\/consent\?switch=[\w-]+)/.exec(asked.text)?.[1];
+	const switched = await callText('machine_switch', { machine: 'ufficio' });
 	assert(
-		link && asked.text.includes('pending_confirmation'),
-		`switch asks for confirmation: ${asked.text}`
+		switched.text.includes('Switched to Ufficio (ufficio) (offline right now)'),
+		`switch: ${switched.text}`
 	);
-	const unchanged = await callText('machine_list');
-	assert(
-		unchanged.text.includes('Active machine: Casa'),
-		'nothing changes before the owner confirms'
-	);
-	await page.goto(link);
-	if (SHOTS) await page.screenshot({ path: `${SHOTS}/switch.png` });
-	await page.getByRole('button', { name: 'Switch to Ufficio' }).click();
-	await page.getByText('Switched to Ufficio').waitFor();
-	const switched = await callText('machine_list');
-	assert(switched.text.includes('Active machine: Ufficio (ufficio)'), `switched: ${switched.text}`);
 	const offline = await callText('browser_snapshot');
 	assert(
 		offline.isError && offline.text.startsWith('Machine: Ufficio') && /offline/i.test(offline.text),
 		`tools now drive Ufficio: ${offline.text}`
 	);
-	step('machine_switch: owner confirmed on the link, tools now drive Ufficio (offline)');
+	step('machine_switch to Ufficio: tools now drive it (offline)');
 
-	await page.goto(`${RELAY}/settings`);
-	const select = page.getByLabel('Machine used by Smoke test');
-	await select.selectOption({ label: 'Casa' });
-	await page.getByText('Machine changed').waitFor();
-	const back = await callText('machine_list');
-	assert(back.text.includes('Active machine: Casa (casa)'), `back on Casa: ${back.text}`);
-	step('Settings: the owner moved the client back to Casa');
+	const back = await callText('machine_switch', { machine: 'casa' });
+	assert(back.text.includes('Switched to Casa (casa).'), `back: ${back.text}`);
+	const list = await callText('machine_list');
+	assert(list.text.includes('Active machine: Casa (casa)'), `back on Casa: ${list.text}`);
+	step('machine_switch back to Casa');
 }

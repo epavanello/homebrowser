@@ -51,7 +51,12 @@ Nel relay: **Machines → Add machine**, un nome ("Raspberry Pi di casa"). Compa
 per il `.env` del demone, con il token (`hb_…`) **mostrato una volta sola**. Dalla pagina della
 macchina puoi rigenerarlo (il demone col token vecchio si scollega), rinominarla o eliminarla.
 
-### Nativo (consigliato su Pi e Mac)
+Il demone si configura in `daemon/.env` (vedi `daemon/.env.example`): `RELAY_URL`,
+`DAEMON_TOKEN` e `DAEMON_MODE` — `native` (default, più leggero e veloce) o `docker` (più
+isolato). `pnpm daemon:install`, `daemon:status`, `daemon:logs`, `daemon:uninstall` valgono per
+entrambi.
+
+### Nativo (default, consigliato su Pi e Mac)
 
 Requisiti: Node 24+, pnpm, Google Chrome (o Chromium). Su Linux senza monitor: Xvfb.
 
@@ -79,8 +84,8 @@ pnpm daemon:logs                         # "[link] connected to wss://…/daemon
 ### Docker
 
 ```bash
-cp deploy/daemon.env.example .env        # RELAY_URL e DAEMON_TOKEN della macchina
-docker compose -f compose.daemon.yml up -d --build
+cp daemon/.env.example daemon/.env       # RELAY_URL, DAEMON_TOKEN e DAEMON_MODE=docker
+pnpm daemon:install                      # = docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build
 ```
 
 Isolamento più forte e Chrome con le sue policy gestite, al prezzo di un'immagine da ~1,2 GB e di
@@ -100,9 +105,9 @@ Risoluzione (`SCREEN_WIDTH`/`HEIGHT`), lingua (`BROWSER_LOCALE`), pagina inizial
   client ritorna (claude.ai): verificalo.
 - **Claude Code**: `claude mcp add --transport http homebrowser https://<relay>/mcp --scope user`,
   poi `/mcp` → Authenticate.
-- In *Settings* del relay vedi i client collegati, scegli la macchina di ciascuno e puoi
-  scollegarli (effetto immediato). Dalla chat: «usa il Mac dell'ufficio» → `machine_switch` → tu
-  confermi (dialogo o link).
+- In *Settings* del relay vedi i client collegati, la macchina di ciascuno, e puoi scollegarli
+  (effetto immediato). Dalla chat: «usa il Mac dell'ufficio» → `machine_switch` (approvi la tool
+  call come le altre).
 
 ## 4. Verifica
 

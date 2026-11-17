@@ -90,16 +90,18 @@ relay verso `ws://pi:porta` invece di accettare la connessione.
 - Tabella `machine` per utente (nome, slug, hash del token) e `mcp_active_machine`
   (utente, client OAuth) → macchina: è `mcp_active_workspace` di toolkien.
 - Il consenso OAuth chiede su quale macchina parte il client. `machine_list` mostra le macchine
-  con lo stato; `machine_switch` cambia **solo con conferma umana**: elicitation form per i client
-  2026-07-28, elicitation URL o link `/consent?switch=<id>` per gli altri (Claude oggi). Stato
-  multi-round firmato HMAC e legato a utente+client, richieste in memoria per 10 minuti.
+  con lo stato; `machine_switch` cambia quella attiva. **La conferma è la tool call stessa**: il
+  client (o toolkien, se colleghi lì questo server come connettore) chiede all'utente prima di
+  eseguirla; qui non c'è una seconda approvazione né elicitation. Ogni cambio finisce nel log.
 - Ogni risultato dei tool inizia con `Machine: <nome> (<slug>)`: l'agente sa sempre quale browser
   sta guidando. Approvazioni, handoff, vista live e "controllo umano" sono per macchina.
-- Dalle *Settings* scegli direttamente la macchina di ogni client (sei l'umano: niente conferma).
-- Se il relay viene collegato a toolkien come connettore, le approvazioni di toolkien (permessi
-  per tool) si sommano alla guardia del demone; l'elicitation di `machine_switch` ricade sul link.
+- Approvazioni di pagamenti/acquisti restano indipendenti dal client: le decide la guardia del
+  demone e le confermi tu (card in chat o sito), anche se il client approva tutto in automatico.
 
-## 7. Demone nativo o Docker
+## 7. Demone nativo o Docker (`DAEMON_MODE`)
+
+`daemon/.env` → `DAEMON_MODE=native` (default) o `docker`; `pnpm daemon:install` fa la cosa
+giusta. Stesso `.env` per entrambi.
 
 - **Nativo (consigliato su Pi e Mac)**: `pnpm daemon:install` scrive un servizio systemd utente
   (Linux) o un LaunchAgent (macOS) che lancia `node src/main.ts` con `daemon/.env`. Usa il

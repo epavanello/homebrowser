@@ -6,7 +6,7 @@
 | --- | --- |
 | Qualcuno raggiunge casa tua | Il Pi non ascolta su nessuna porta. Il demone apre solo una WSS in uscita verso il relay. |
 | Qualcuno si spaccia per un demone | Token per macchina (`hb_` + 32 byte casuali), salvato solo come SHA-256, mostrato una volta, rigenerabile (il demone vecchio si scollega). Upgrade rifiutato prima dell'handshake. Ogni connessione finisce nel log attività. |
-| Un agente passa da una macchina all'altra da solo | La macchina di un client si sceglie nel consenso OAuth; `machine_switch` cambia solo dopo la tua conferma (dialogo o link, stato firmato e legato a utente+client). |
+| Un agente passa da una macchina all'altra | `machine_switch` è una tool call come le altre: la approvi nel client (o in toolkien). Agisce solo sulle macchine del tuo account; ogni cambio è nel log. Su qualunque macchina, pagamenti e segreti restano sotto la guardia. |
 | Qualcuno usa il tuo browser via MCP | OAuth 2.1 (Better Auth): DCR, PKCE S256 obbligatorio, token di 15 min legati alla risorsa `/mcp`, consenso esplicito, un solo account (passkey o chiave owner). Client scollegabili subito. |
 | Qualcuno guarda/usa la vista live | WebSocket aperta solo con un **grant monouso di 2 minuti** (hash in memoria), separato da OAuth e dai cookie: lo chiede il sito (sessione passkey) o il pannello in chat (tool app-only con il token OAuth dell'utente). |
 | Il modello paga/compra/invia da solo | La **guardia nel demone** ferma l'azione e la parcheggia; solo l'umano la sblocca (card in chat o sito). Nessun tool di approvazione per il modello. L'azione approvata è quella esatta, una volta, sulla stessa pagina. |

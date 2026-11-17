@@ -125,12 +125,16 @@ export class HomeBrowser {
 			await page.goto(config.homeUrl).catch(() => {});
 		}
 		this.#context.on('close', () => {
-			console.error('[browser] closed, exiting so the container restarts it');
+			if (this.#stopping) return;
+			console.error('[browser] closed, exiting so the service restarts it');
 			process.exit(1);
 		});
 	}
 
+	#stopping = false;
+
 	async stop(): Promise<void> {
+		this.#stopping = true;
 		await this.#context?.close().catch(() => {});
 		this.#xvfb?.kill();
 	}
@@ -152,7 +156,11 @@ export class HomeBrowser {
 			);
 			process.exit(1);
 		});
+		// Whatever ends the daemon, its display goes with it
+		const xvfb = this.#xvfb;
+		process.once('exit', () => xvfb.kill());
 		this.#xvfb.on('exit', (code) => {
+			if (this.#stopping) return;
 			console.error(`[xvfb] exited (${code}), exiting`);
 			process.exit(1);
 		});

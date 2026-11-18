@@ -36,18 +36,8 @@ export default async function run(page: Page, input: Input) {
 			op: 'DeleteRetweet',
 			confirm: 'unretweetConfirm'
 		},
-		bookmark: {
-			on: 'removeBookmark',
-			off: 'bookmark',
-			want: true,
-			op: 'CreateBookmark'
-		},
-		unbookmark: {
-			on: 'removeBookmark',
-			off: 'bookmark',
-			want: false,
-			op: 'DeleteBookmark'
-		}
+		bookmark: { on: 'removeBookmark', off: 'bookmark', want: true, op: 'CreateBookmark' },
+		unbookmark: { on: 'removeBookmark', off: 'bookmark', want: false, op: 'DeleteBookmark' }
 	};
 	const s = spec[input.action];
 	if (!s)
@@ -149,18 +139,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};
@@ -256,21 +238,8 @@ export default async function run(page: Page, input: Input) {
 	const before = await isOn();
 	const url = page.url().split('?')[0];
 	if (before === s.want)
-		return {
-			url,
-			action: input.action,
-			done: false,
-			already: true,
-			dryRun: !!input.dryRun
-		};
-	if (input.dryRun)
-		return {
-			url,
-			action: input.action,
-			done: false,
-			already: false,
-			dryRun: true
-		};
+		return { url, action: input.action, done: false, already: true, dryRun: !!input.dryRun };
+	if (input.dryRun) return { url, action: input.action, done: false, already: false, dryRun: true };
 
 	await (s.want ? off : on).first().click();
 	if (s.confirm) await page.locator(`[data-testid="${s.confirm}"]`).first().click();
@@ -285,11 +254,5 @@ export default async function run(page: Page, input: Input) {
 	}
 	if (!ok && after !== s.want)
 		throw new Error(`X did not confirm the ${input.action}: check the post before retrying.`);
-	return {
-		url,
-		action: input.action,
-		done: true,
-		already: false,
-		dryRun: false
-	};
+	return { url, action: input.action, done: true, already: false, dryRun: false };
 }

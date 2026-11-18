@@ -106,18 +106,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};
@@ -216,12 +208,7 @@ export default async function run(page: Page, input: Input) {
 		throw new Error(
 			`Nothing was deleted. The post is by @${post.author.handle}, not the owner (@${me}).`
 		);
-	const summary = {
-		id,
-		url: post.url,
-		text: post.text.slice(0, 280),
-		createdAt: post.createdAt
-	};
+	const summary = { id, url: post.url, text: post.text.slice(0, 280), createdAt: post.createdAt };
 	if (input.dryRun) return { deleted: false, dryRun: true, post: summary };
 
 	const article = page

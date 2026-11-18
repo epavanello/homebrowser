@@ -105,18 +105,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};
@@ -275,12 +267,7 @@ export default async function run(page: Page, input: Input) {
 	const nodes = new Map<string, any>();
 	for (const k of order) {
 		const { parentId, ...p } = replies.get(k);
-		nodes.set(k, {
-			...p,
-			op: p.author.handle === op,
-			replies: [],
-			_parent: parentId
-		});
+		nodes.set(k, { ...p, op: p.author.handle === op, replies: [], _parent: parentId });
 	}
 	const roots: any[] = [];
 	for (const k of order) {

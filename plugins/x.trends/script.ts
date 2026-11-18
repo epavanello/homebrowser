@@ -2,10 +2,7 @@
  * x.trends: what is trending on X for the owner (their country and interests), from the Explore
  * tabs (X's own ExplorePage / GenericTimelineById responses). Read only.
  */
-type Input = {
-	tab?: 'for_you' | 'trending' | 'news' | 'sports' | 'entertainment';
-	count?: number;
-};
+type Input = { tab?: 'for_you' | 'trending' | 'news' | 'sports' | 'entertainment'; count?: number };
 
 export default async function run(page: Page, input: Input) {
 	const tab = input.tab ?? 'trending';
@@ -105,18 +102,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};
@@ -214,9 +203,5 @@ export default async function run(page: Page, input: Input) {
 	await page.goto(`https://x.com/explore/tabs/${tab.replace('_', '-')}`);
 	if (loggedOut()) throw new Error(NOT_LOGGED_IN);
 	await readTimeline(['GenericTimelineById', 'ExplorePage'], ingest, () => trends.length >= N, 6);
-	return {
-		tab,
-		returned: Math.min(trends.length, N),
-		trends: trends.slice(0, N)
-	};
+	return { tab, returned: Math.min(trends.length, N), trends: trends.slice(0, N) };
 }

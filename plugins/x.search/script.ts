@@ -2,11 +2,7 @@
  * x.search: X search results (Top, Latest or Media) for a query, read from X's own SearchTimeline
  * GraphQL responses. Same post shape as x.home-timeline. Read only.
  */
-type Input = {
-	query: string;
-	tab?: 'top' | 'latest' | 'media';
-	count?: number;
-};
+type Input = { query: string; tab?: 'top' | 'latest' | 'media'; count?: number };
 
 export default async function run(page: Page, input: Input) {
 	const query = String(input.query ?? '').trim();
@@ -112,18 +108,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};

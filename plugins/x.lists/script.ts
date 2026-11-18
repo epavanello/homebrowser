@@ -107,18 +107,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};
@@ -219,8 +211,16 @@ export default async function run(page: Page, input: Input) {
 				lists.push(listOf(ic.list));
 			}
 		};
-		await page.goto('https://x.com/i/lists');
+		// The owner's Lists page lives under their handle (x.com/i/lists loads no timeline)
+		await page.goto('https://x.com/home');
 		if (loggedOut()) throw new Error(NOT_LOGGED_IN);
+		const href = await page
+			.locator('[data-testid="AppTabBar_Profile_Link"]')
+			.first()
+			.getAttribute('href')
+			.catch(() => null);
+		if (!href) throw new Error(NOT_LOGGED_IN);
+		await page.goto(`https://x.com${href}/lists`);
 		await readTimeline(['ListsManagementPageTimeline'], ingest, () => lists.length >= 100, 5);
 		return { list: null, lists, returned: 0, posts: [] };
 	}

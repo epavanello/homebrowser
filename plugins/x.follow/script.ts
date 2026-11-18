@@ -2,11 +2,7 @@
  * x.follow: ACTS. Follows or unfollows an X account with the owner's account, with X's own button
  * on the profile. Already following (or not) is reported, not repeated. dryRun clicks nothing.
  */
-type Input = {
-	handle: string;
-	action: 'follow' | 'unfollow';
-	dryRun?: boolean;
-};
+type Input = { handle: string; action: 'follow' | 'unfollow'; dryRun?: boolean };
 
 export default async function run(page: Page, input: Input) {
 	const raw = String(input.handle ?? '').trim();
@@ -114,18 +110,10 @@ export default async function run(page: Page, input: Input) {
 				const c = e.content ?? {};
 				if (c.itemContent) out.push({ ic: c.itemContent, promoted, entryId: e.entryId });
 				for (const it of c.items ?? [])
-					out.push({
-						ic: it.item?.itemContent,
-						promoted,
-						entryId: it.entryId ?? e.entryId
-					});
+					out.push({ ic: it.item?.itemContent, promoted, entryId: it.entryId ?? e.entryId });
 			}
 			for (const it of ins.moduleItems ?? [])
-				out.push({
-					ic: it.item?.itemContent,
-					promoted: false,
-					entryId: it.entryId
-				});
+				out.push({ ic: it.item?.itemContent, promoted: false, entryId: it.entryId });
 		}
 		return out.filter((x) => x.ic);
 	};
@@ -219,23 +207,10 @@ export default async function run(page: Page, input: Input) {
 	const want = input.action === 'follow';
 	const url = `https://x.com/${handle}`;
 	if ((await following()) === want)
-		return {
-			url,
-			action: input.action,
-			done: false,
-			already: true,
-			dryRun: !!input.dryRun
-		};
+		return { url, action: input.action, done: false, already: true, dryRun: !!input.dryRun };
 	if (!want && !(await following()) && !(await followBtn.count()))
 		throw new Error('Nothing was done. The profile shows no follow button.');
-	if (input.dryRun)
-		return {
-			url,
-			action: input.action,
-			done: false,
-			already: false,
-			dryRun: true
-		};
+	if (input.dryRun) return { url, action: input.action, done: false, already: false, dryRun: true };
 
 	if (want) await followBtn.first().click();
 	else {
@@ -249,11 +224,5 @@ export default async function run(page: Page, input: Input) {
 	}
 	if (now !== want)
 		throw new Error(`X did not confirm the ${input.action}: check the profile before retrying.`);
-	return {
-		url,
-		action: input.action,
-		done: true,
-		already: false,
-		dryRun: false
-	};
+	return { url, action: input.action, done: true, already: false, dryRun: false };
 }

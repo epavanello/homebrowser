@@ -20,6 +20,7 @@ Docker, with no open port). Daemons connect to the relay, so the start order doe
    | `SERVICE_URL_RELAY_3000`       | `ORIGIN`, the public URL     | MCP clients, daemons  |
    | `SERVICE_BASE64_64_AUTHSECRET` | `BETTER_AUTH_SECRET`         | sessions and tokens   |
    | `SERVICE_PASSWORD_OWNERKEY`    | `SETUP_TOKEN`, the owner key | `/setup` and recovery |
+   | `SERVICE_PASSWORD_64_RUNNER`   | `RUNNER_SHARED_SECRET`       | relay ↔ script runner |
 
    Read them under **Environment Variables**. Coolify puts the port in the generated URL
    (`https://host:3000`); the relay strips it, or you can set `ORIGIN` explicitly
@@ -33,6 +34,13 @@ Docker, with no open port). Daemons connect to the relay, so the start order doe
 7. Open `https://<relay>/setup`, paste the owner key, then **add a passkey** in _Settings_ (Face
    ID, Touch ID, Windows Hello). From then on you sign in with the passkey. The owner key remains
    for recovery, limited to 5 wrong attempts per 15 minutes per IP.
+
+**Plugins** need the `runner` service of the same compose file: the script sandbox, built from
+Toolkien's runner image at a pinned commit (Docker builds it from the git URL; no registry). It
+listens only on an internal network that the relay reaches, with no route to the internet.
+Optional: `SCRIPT_TIMEOUT_SECONDS` (default 120), `SCRIPT_MAX_CALLS` (default 1000, one per
+Playwright call), `RUNNER_MAX_CONCURRENT` (default 4), `RUNNER_MEMORY` (default 1g). Without a
+runner (`RUNNER_URL` unset, e.g. in development) the plugin tools are simply not offered.
 
 The SQLite database lives in the `relay-data` volume; migrations run on every start. The container
 is `read_only`, drops all capabilities, and is limited to 512 MB of memory. Traefik (Coolify's

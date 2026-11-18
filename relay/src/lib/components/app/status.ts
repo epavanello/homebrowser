@@ -18,6 +18,11 @@ const TONES: Record<string, Tone> = {
 	// machines
 	online: 'success',
 	offline: 'error',
+	// plugins
+	active: 'success',
+	draft: 'pending',
+	review: 'pending',
+	disabled: 'neutral',
 	// activity outcomes
 	ok: 'success',
 	error: 'error',

@@ -66,6 +66,25 @@ export const variables = defineEnvVars({
 		description: 'How long an approval request waits for the owner before it expires (default 10).',
 		schema: positiveInt(10)
 	},
+	RUNNER_URL: {
+		description:
+			'Script runner for plugins (`http://runner:8787` in `compose.relay.yml`): the sandbox that runs plugin code. Unset: the plugin tools say plugins are not set up.',
+		schema: optional
+	},
+	RUNNER_SHARED_SECRET: {
+		description:
+			'Shared secret of the script runner (at least 32 characters, `openssl rand -hex 32`); the same value is set on the runner.',
+		schema: optional
+	},
+	SCRIPT_TIMEOUT_SECONDS: {
+		description: 'Longest a plugin or script may run, in seconds (default 120).',
+		schema: positiveInt(120)
+	},
+	SCRIPT_MAX_CALLS: {
+		description:
+			'Most browser calls one plugin run may make (default 1000): each Playwright call is one.',
+		schema: positiveInt(1000)
+	},
 	HUMAN_CONTROL_SECONDS: {
 		description:
 			'After the owner touches the live view, agent actions wait this many seconds (default 8): the human always has the wheel.',

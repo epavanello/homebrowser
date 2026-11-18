@@ -9,6 +9,7 @@
 	const links = [
 		{ href: resolve('/(app)/machines'), label: 'Machines', match: '/machines' },
 		{ href: resolve('/(app)/approvals'), label: 'Approvals', match: '/approvals' },
+		{ href: resolve('/(app)/plugins'), label: 'Plugins', match: '/plugins' },
 		{ href: resolve('/(app)/activity'), label: 'Activity', match: '/activity' },
 		{ href: resolve('/(app)/settings'), label: 'Settings', match: '/settings' }
 	];

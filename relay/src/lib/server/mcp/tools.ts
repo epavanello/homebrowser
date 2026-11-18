@@ -9,14 +9,10 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import type { Action, ActResult, PageSnapshot, TabInfo } from 'protocol';
 import { z } from 'zod';
 import { record } from '#lib/server/activity.ts';
+import { busyReason } from '#lib/server/busy.ts';
 import { createApproval, takeResult, waitForApproval } from '#lib/server/approvals.ts';
-import { currentHandoff, openHandoff, waitForHandoff } from '#lib/server/handoffs.ts';
-import {
-	daemonFor,
-	DaemonError,
-	humanControlRemainingMs,
-	issueGrant
-} from '#lib/server/hub/index.ts';
+import { openHandoff, waitForHandoff } from '#lib/server/handoffs.ts';
+import { daemonFor, DaemonError, issueGrant } from '#lib/server/hub/index.ts';
 import type { DaemonLink } from '#lib/server/hub/daemon.ts';
 import { getActiveMachine, label, type Machine } from '#lib/server/machines.ts';
 import { LIVE_APP_URI } from './app.ts';
@@ -125,19 +121,6 @@ function errorText(cause: unknown, machine?: Machine): CallToolResult {
 	return failure('Internal error in the relay. Try again.');
 }
 
-/** Agent actions wait while the owner holds the wheel; reads never do */
-async function busyReason(machine: Machine): Promise<string | null> {
-	const handoff = await currentHandoff(machine.id);
-	if (handoff) {
-		return `The owner is working in the browser (handoff: "${handoff.reason}"). Call browser_handoff to wait until they hand control back.`;
-	}
-	const remaining = humanControlRemainingMs(machine.id);
-	if (remaining > 0) {
-		return `The owner is using the browser right now. Wait ${Math.ceil(remaining / 1000)} s, take a new snapshot (the page may have changed) and try again.`;
-	}
-	return null;
-}
-
 // ─── Tools ──────────────────────────────────────────────────────────────────────────────────
 
 const tabId = z
@@ -187,7 +170,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 
 	const act = (tool: string, action: Action, tab: string | undefined, why?: string) =>
 		withMachine(async (machine, daemon) => {
-			const busy = await busyReason(machine);
+			const busy = await busyReason(machine.id);
 			if (busy) return failure(busy);
 			try {
 				return await actResultToTool(

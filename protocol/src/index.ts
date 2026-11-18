@@ -30,14 +30,50 @@ export type BrowserState = {
 
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 
+/**
+ * One step of a Playwright locator built by a script (plugin), rebuilt in the daemon from the
+ * page. Only these methods exist: a script reaches what the agent reaches, nothing more.
+ */
+export type LocatorStep =
+	| ['locator', string]
+	| ['getByRole', string, RoleOptions?]
+	| [
+			'getByText' | 'getByLabel' | 'getByPlaceholder' | 'getByAltText' | 'getByTitle',
+			string,
+			{ exact?: boolean }?
+	  ]
+	| ['getByTestId', string]
+	| ['first']
+	| ['last']
+	| ['nth', number]
+	| ['filter', { hasText?: string; hasNotText?: string; visible?: boolean }];
+
+export type RoleOptions = {
+	name?: string;
+	exact?: boolean;
+	checked?: boolean;
+	disabled?: boolean;
+	expanded?: boolean;
+	includeHidden?: boolean;
+	level?: number;
+	pressed?: boolean;
+	selected?: boolean;
+};
+
+export type LocatorChain = LocatorStep[];
+
+/** The element an action targets: a ref from the last snapshot, or a script's locator */
+export type Target = { ref: string; locator?: never } | { locator: LocatorChain; ref?: never };
+
 /** What the agent (through MCP tools) asks the browser to do. Refs come from the last snapshot. */
 export type Action =
 	| { kind: 'navigate'; url: string }
 	| { kind: 'history'; direction: 'back' | 'forward' | 'reload' }
-	| { kind: 'click'; ref: string; double?: boolean }
-	| { kind: 'type'; ref: string; text: string; submit?: boolean; append?: boolean }
-	| { kind: 'select'; ref: string; values: string[] }
-	| { kind: 'press'; key: string }
+	| ({ kind: 'click'; double?: boolean } & Target)
+	| ({ kind: 'type'; text: string; submit?: boolean; append?: boolean } & Target)
+	| ({ kind: 'select'; values: string[] } & Target)
+	/** On the focused element, or on `locator` (scripts) */
+	| { kind: 'press'; key: string; locator?: LocatorChain }
 	| { kind: 'scroll'; direction: ScrollDirection; pages?: number; ref?: string }
 	| { kind: 'wait'; text?: string; seconds?: number }
 	| { kind: 'tab'; action: 'new' | 'select' | 'close'; tabId?: string; url?: string };
@@ -92,6 +128,64 @@ export type ReadResult = {
 
 export type ScreenshotResult = { mime: 'image/jpeg'; data: string; width: number; height: number };
 
+// ─── Scripts (plugins) ──────────────────────────────────────────────────────────────────────
+
+/**
+ * What a script's `page` asks of the daemon, one Playwright call at a time. The script runs in a
+ * sandbox next to the relay; the daemon runs these in a tab of its own, through the same guard
+ * and redaction as the agent's tools. There is no evaluate, no request, no cookies, no headers.
+ */
+export type ScriptOp =
+	| { op: 'goto'; url: string }
+	| { op: 'history'; direction: 'back' | 'forward' | 'reload' }
+	| { op: 'url' }
+	| { op: 'title' }
+	| { op: 'wait'; ms: number }
+	| { op: 'loadState'; state: 'load' | 'domcontentloaded' | 'networkidle'; timeout?: number }
+	| { op: 'wheel'; dx: number; dy: number }
+	| { op: 'press'; key: string; locator?: LocatorChain }
+	| { op: 'click'; locator: LocatorChain; double?: boolean }
+	| { op: 'fill'; locator: LocatorChain; text: string }
+	| { op: 'type'; locator: LocatorChain; text: string }
+	| { op: 'select'; locator: LocatorChain; values: string[] }
+	| { op: 'hover'; locator: LocatorChain }
+	| { op: 'scrollIntoView'; locator: LocatorChain }
+	| {
+			op: 'waitFor';
+			locator: LocatorChain;
+			state?: 'attached' | 'detached' | 'visible' | 'hidden';
+			timeout?: number;
+	  }
+	| { op: 'read'; locator: LocatorChain; read: LocatorRead; name?: string }
+	/** JSON responses of the script's hosts recorded in its tab after `after`; waits up to `wait` ms */
+	| { op: 'responses'; after: number; wait?: number }
+	/** The parsed (and redacted) JSON body of a recorded response */
+	| { op: 'responseBody'; id: number };
+
+export const LOCATOR_READS = [
+	'count',
+	'innerText',
+	'textContent',
+	'allInnerTexts',
+	'allTextContents',
+	'isVisible',
+	'isChecked',
+	'isEnabled',
+	'getAttribute',
+	'ariaSnapshot'
+] as const;
+export type LocatorRead = (typeof LOCATOR_READS)[number];
+
+/** A response recorded in a script's tab (fetch/XHR, its hosts, never auth endpoints) */
+export type RecordedResponse = { id: number; url: string; status: number; method: string };
+
+export type ScriptOpResult =
+	/** `url`: the script tab's URL after the call (Playwright's `page.url()` is synchronous) */
+	| { status: 'done'; value: unknown; url: string }
+	/** Parked like an agent action: the relay asks the owner, then `confirm(pendingId)` */
+	| { status: 'needs_approval'; pendingId: string; review: ActionReview }
+	| { status: 'blocked'; reason: string };
+
 /** RPC methods the daemon serves, with their params and results */
 export type Methods = {
 	state: { params: Record<string, never>; result: BrowserState };
@@ -108,6 +202,12 @@ export type Methods = {
 		result: { ok: true };
 	};
 	'view.stop': { params: Record<string, never>; result: { ok: true } };
+	/**
+	 * One call of a script. `hosts` scopes the run: navigation and recorded responses stay on
+	 * them. The first op of a run opens its tab; `script.end` closes it.
+	 */
+	'script.op': { params: { runId: string; hosts: string[]; op: ScriptOp }; result: ScriptOpResult };
+	'script.end': { params: { runId: string }; result: { ok: true } };
 };
 
 export type MethodName = keyof Methods;
@@ -236,3 +336,6 @@ export const MAX_SNAPSHOT_CHARS = 40_000;
 export const MAX_READ_CHARS = 40_000;
 /** One RPC never runs longer than this (navigation included) */
 export const RPC_TIMEOUT_MS = 60_000;
+/** A script's run: at most this many hosts, and values of at most this many characters */
+export const MAX_SCRIPT_HOSTS = 10;
+export const MAX_SCRIPT_VALUE_CHARS = 1_000_000;

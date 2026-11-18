@@ -49,6 +49,15 @@ Two parts in one repo:
   `browser_scroll`, `browser_wait`, `browser_read` (page text), `browser_screenshot`,
   `browser_tabs`, `browser_handoff`, `browser_approval`, `browser_live`. Every action returns the
   updated page.
+- **Plugins**: saved scripts that do a whole task on a site (read a feed, search, extract a list)
+  and return JSON, instead of the model reading pages step by step. Agents write them with the
+  Playwright API they already know (`page.getByRole(…).click()`,
+  `page.waitForResponse('**/api/*').json()`), try them with `script_run`, save them with
+  `plugin_save` (JSON Schema input and output), find and run them with `plugin_search` /
+  `plugin_run`. Scripts run in a sandbox next to the relay; the daemon runs each call through
+  the guard and the redaction, in a tab of its own, only on the declared hosts. You review,
+  activate, edit and delete versions under _Plugins_. See
+  [architecture §10](docs/architecture.md#10-plugins-scripts-in-a-sandbox-operations-in-the-daemon).
 - **The guard decides, not the model** (`daemon/src/guard.ts`). Clicks that pay, buy, book or
   place an order, buttons with an amount, and anything inside payment-provider domains or iframes
   are held in the daemon until you approve. The agent cannot type passwords, card numbers or
@@ -126,3 +135,14 @@ every tool, switches machines, and checks the guard, approvals from the website 
 chat, a handoff with real input through the live view, and that a password typed by the owner
 never reaches the agent. Set `HOST_DIR` to a build of `relay/scripts/app-host` to also test the
 chat panel (MCP App).
+
+Plugins in development need the script runner (Deno 2) from Toolkien's `runner/` folder:
+
+```bash
+cd ../toolkien/runner && deno task cache
+RUNNER_SHARED_SECRET=<32+ chars> RUNNER_HOST=127.0.0.1 deno task start   # port 8787
+```
+
+then `RUNNER_URL=http://127.0.0.1:8787` and the same `RUNNER_SHARED_SECRET` in `relay/.env`. With
+a runner, the smoke test also writes, saves and runs a plugin, and checks that a script clicking
+"Pay" pauses for the owner and resumes after the approval.

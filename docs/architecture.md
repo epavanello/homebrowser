@@ -134,3 +134,52 @@ right thing for either. Both modes read the same `.env`.
   The owner key remains as a recovery method. No email setup.
 - Connected MCP clients are listed in _Settings_ and can be disconnected there. Disconnection
   takes effect immediately: the grant is checked on every request, not when the token expires.
+
+## 10. Plugins: scripts in a sandbox, operations in the daemon
+
+Reading a site step by step (snapshot, click, snapshot) costs the model a lot of context and is
+the same every time. A **plugin** is a saved script that does a whole task (read a feed, search,
+extract a list) and returns JSON. Agents find them (`plugin_search`, `plugin_describe`), run them
+(`plugin_run`), write them (`script_run` to try code, `plugin_save` to store a version) and
+continue a run the guard paused (`script_resume`). The owner reviews, activates, edits, disables
+and deletes them under _Plugins_ on the relay.
+
+- **The API is Playwright's**, a subset: `page.goto`, `getByRole(…).click()`, `fill`,
+  `innerText`, `allInnerTexts`, `page.waitForResponse('**/api/*').json()`, … Agents already know
+  it, and the runner type-checks scripts against its declarations (`relay/src/lib/server/plugins/
+  page-lib.ts`) before running them, so mistakes come back as type errors with line numbers.
+- **The code runs next to the relay, not in the daemon.** The `runner` service (Toolkien's runner
+  image, pinned in `compose.relay.yml`) type-checks each script and runs it in a fresh `deno run`
+  with no permission: no network, files or environment. The script's `page` is a small library
+  that turns each Playwright call into one `browser.op` call; the runner relays it to the relay,
+  which sends it to the daemon as `script.op`.
+- **The daemon runs operations, never code** (`daemon/src/scripts.ts`). A locator arrives as a
+  chain of steps checked against a short list of Playwright methods (`daemon/src/locators.ts`;
+  no `evaluate`, frames or `internal:` selectors). Actions go through `Agent.act`, so **the guard
+  decides exactly as for the agent's own clicks**, and sensitive ones are parked for the owner.
+  Reads are redacted like snapshots. A relay that is compromised can send these operations
+  directly, without the runner: it gains nothing beyond what the agent tools already allow, which
+  is why the checks live in the daemon and the sandbox is only a convenience.
+- **A run has its own tab and its hosts.** The first operation opens a tab (closed at the end; the
+  owner's tab is selected again). Navigation outside the declared hosts is refused, and so is any
+  operation once the tab has left them.
+- **JSON APIs, read-only.** The daemon records the tab's fetch/XHR responses from the run's hosts;
+  scripts list them and read the JSON body (redacted). No headers, cookies or requests of their
+  own (`page.request` would be authenticated requests that bypass the guard), and nothing from
+  sign-in or token endpoints. Matching (globs, RegExp, predicates) happens in the sandbox, so no
+  script-supplied regular expression ever runs in the daemon.
+- **Approvals pause the run.** The approval is created exactly like an agent action's; the runner
+  stops the script. `script_resume` waits for the decision and runs the script again from the
+  start: calls before the paused one get their recorded answers (the browser is not touched
+  again), the paused one gets the approval's outcome, later ones run live. A script whose calls
+  differ on the second run (time, randomness) is stopped. Paused runs live in the relay's memory.
+- **Versions and review.** Every save is an immutable version (`plugin_version`). An agent's new
+  version is not used until the owner activates it, except for a plugin that was never activated
+  (its latest draft runs, flagged as such). The owner's own edits are active at once. Input and
+  output are JSON Schema: input is validated (defaults applied) and typed for the script; the
+  result is checked against the output schema.
+- **Why not plain Playwright code in the daemon**: a script holding the real `page` could read
+  password fields, cookies and tokens, click "Pay" without the guard, and a compromised relay
+  could run code on the owner's machine. **Why not a separate interpreter in the daemon**
+  (QuickJS, Deno): it would add a runtime to every machine for no gain in safety, since the
+  daemon must check every operation anyway.

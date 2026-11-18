@@ -1,4 +1,11 @@
-import { index, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+	index,
+	integer,
+	primaryKey,
+	sqliteTable,
+	text,
+	uniqueIndex
+} from 'drizzle-orm/sqlite-core';
 import { user } from './auth.ts';
 import { createdAt, id, json, timestamp, updatedAt } from './columns.ts';
 
@@ -126,7 +133,8 @@ export const ACTIVITY_KINDS = [
 	'handoff',
 	'daemon',
 	'viewer',
-	'auth'
+	'auth',
+	'plugin'
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -151,4 +159,63 @@ export const activity = sqliteTable(
 		clientName: text('client_name')
 	},
 	(table) => [index('activity_at_idx').on(table.at)]
+);
+
+/**
+ * A plugin: a named script (Playwright-style `page` API) the agent runs with `plugin_run`
+ * instead of reading pages step by step. Its code and schemas live in `pluginVersion`; this row
+ * says which version runs. Agents add versions; only the owner activates one.
+ */
+export const plugin = sqliteTable(
+	'plugin',
+	{
+		id: id(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		/** Identifier the agent uses, unique per user (`x.timeline`) */
+		name: text('name').notNull(),
+		/** The version `plugin_run` uses; null until the owner activates one (then: the latest) */
+		activeVersion: integer('active_version'),
+		latestVersion: integer('latest_version').notNull(),
+		/** Disabled plugins are listed but never run */
+		disabled: integer('disabled', { mode: 'boolean' }).notNull().default(false),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+		lastRunAt: timestamp('last_run_at'),
+		/** Short outcome of the last run: never its data */
+		lastError: text('last_error'),
+		runCount: integer('run_count').notNull().default(0),
+		failCount: integer('fail_count').notNull().default(0)
+	},
+	(table) => [uniqueIndex('plugin_user_name_idx').on(table.userId, table.name)]
+);
+
+export const PLUGIN_AUTHORS = ['agent', 'owner'] as const;
+export type PluginAuthor = (typeof PLUGIN_AUTHORS)[number];
+
+/** One saved version of a plugin: immutable once written */
+export const pluginVersion = sqliteTable(
+	'plugin_version',
+	{
+		pluginId: text('plugin_id')
+			.notNull()
+			.references(() => plugin.id, { onDelete: 'cascade' }),
+		version: integer('version').notNull(),
+		title: text('title').notNull(),
+		description: text('description').notNull(),
+		/** Hosts the script may navigate to and record responses from */
+		hosts: json<string[]>('hosts').notNull(),
+		/** JSON Schema of `input` */
+		inputSchema: json<Record<string, unknown>>('input_schema').notNull(),
+		/** JSON Schema of the returned value, when declared */
+		outputSchema: json<Record<string, unknown> | null>('output_schema'),
+		code: text('code').notNull(),
+		author: text('author', { enum: PLUGIN_AUTHORS }).notNull(),
+		clientName: text('client_name'),
+		/** What changed, in the author's words */
+		note: text('note'),
+		createdAt: createdAt()
+	},
+	(table) => [primaryKey({ columns: [table.pluginId, table.version] })]
 );

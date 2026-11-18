@@ -5,6 +5,7 @@ import { Agent } from './agent.ts';
 import { HomeBrowser } from './browser.ts';
 import { loadConfig } from './config.ts';
 import { RelayLink } from './link.ts';
+import { Scripts } from './scripts.ts';
 
 const config = loadConfig();
 const browser = new HomeBrowser(config);
@@ -12,7 +13,8 @@ const browser = new HomeBrowser(config);
 await browser.start();
 console.log(`[browser] ${browser.version} (${config.browserPath}), profile ${config.profileDir}`);
 
-const link = new RelayLink(browser, new Agent(browser));
+const agent = new Agent(browser);
+const link = new RelayLink(browser, agent, new Scripts(browser, agent));
 link.start();
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -9,7 +9,8 @@
 #     cp deploy/relay.env.example .env   # fill it
 #     docker compose -f compose.relay.yml up -d --build
 #
-# Only this container is public. It opens no connection towards your machines: they dial in.
+# Only the relay container is public. It opens no connection towards your machines: they dial in.
+# The `runner` (plugin script sandbox) sits on an internal network that only the relay reaches.
 
 services:
   relay:
@@ -28,6 +29,11 @@ services:
       APPROVAL_TTL_MINUTES: ${APPROVAL_TTL_MINUTES:-10}
       HUMAN_CONTROL_SECONDS: ${HUMAN_CONTROL_SECONDS:-8}
       DATABASE_URL: file:/data/relay.db
+      # Plugins: scripts run in the `runner` sandbox below, reached on the internal network only
+      RUNNER_URL: http://runner:8787
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-${SERVICE_PASSWORD_64_RUNNER:?set RUNNER_SHARED_SECRET (openssl rand -hex 32)}}
+      SCRIPT_TIMEOUT_SECONDS: ${SCRIPT_TIMEOUT_SECONDS:-120}
+      SCRIPT_MAX_CALLS: ${SCRIPT_MAX_CALLS:-1000}
     volumes:
       - relay-data:/data
     # Without Coolify: a host reverse proxy (Caddy, nginx) forwards to this loopback port.
@@ -41,6 +47,36 @@ services:
     logging:
       driver: json-file
       options: { max-size: '10m', max-file: '3' }
+    networks: [default, sandbox]
+    depends_on:
+      runner: { condition: service_started }
+
+  # The script sandbox for plugins: the runner image of Toolkien (same author), built from a pinned
+  # commit. Each script runs in a fresh `deno run` with no permission (no network, files, env) and
+  # can only call back the relay over this connection. It sees no token, database or browser.
+  runner:
+    build:
+      context: https://github.com/epavanello/toolkien.git#b126af731782a8a6f178a40000910767bfb96c1e:runner
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-${SERVICE_PASSWORD_64_RUNNER}}
+      RUNNER_MAX_CONCURRENT: ${RUNNER_MAX_CONCURRENT:-4}
+    read_only: true
+    tmpfs: ['/tmp:rw,nosuid,nodev,size=256m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: ${RUNNER_MEMORY:-1g}
+    pids_limit: 256
+    # Internal only: no route to the internet or to anything but the relay
+    networks: [sandbox]
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+networks:
+  sandbox:
+    internal: true
 
 volumes:
   relay-data:

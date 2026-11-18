@@ -14,6 +14,7 @@ import type { Agent } from './agent.ts';
 import { withTimeout, type HomeBrowser } from './browser.ts';
 import { RpcFailure, toRpcError } from './errors.ts';
 import { LiveView } from './screencast.ts';
+import type { Scripts } from './scripts.ts';
 
 const PING_TIMEOUT_MS = 60_000;
 
@@ -25,9 +26,12 @@ export class RelayLink {
 	#attempt = 0;
 	#watchdog: NodeJS.Timeout | null = null;
 
-	constructor(browser: HomeBrowser, agent: Agent) {
+	#scripts: Scripts;
+
+	constructor(browser: HomeBrowser, agent: Agent, scripts: Scripts) {
 		this.#browser = browser;
 		this.#agent = agent;
+		this.#scripts = scripts;
 		this.#live = new LiveView(
 			browser,
 			(frame) => {
@@ -151,6 +155,10 @@ export class RelayLink {
 			case 'view.stop':
 				await this.#live.stop();
 				return { ok: true };
+			case 'script.op':
+				return this.#scripts.op(params.runId, params.hosts, params.op as never);
+			case 'script.end':
+				return this.#scripts.end(params.runId);
 			default:
 				throw new RpcFailure('BAD_INPUT', `Unknown method ${String(method)}`);
 		}

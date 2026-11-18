@@ -38,6 +38,24 @@ const FIXTURE_HTML = `<!doctype html>
 <p id="out">No action yet</p>
 </body></html>`;
 
+const FEED_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Feed</title></head>
+<body><h1>Feed</h1><ul id="list"></ul><button id="more">More</button>
+<script>
+let next = 1;
+async function load() {
+  const data = await (await fetch('/api/feed.json?page=' + next++)).json();
+  for (const item of data.items) {
+    const li = document.createElement('li');
+    li.textContent = item.text;
+    document.getElementById('list').appendChild(li);
+  }
+}
+fetch('/api/oauth/token');
+load();
+document.getElementById('more').onclick = load;
+</script></body></html>`;
+
 /** The fixture page and (HOST_DIR) the MCP Apps test host, on a free local port */
 const HOST_DIR = process.env.HOST_DIR ?? '';
 const fixtureServer = createServer((request, response) => {
@@ -45,6 +63,25 @@ const fixtureServer = createServer((request, response) => {
 	if (path === '/checkout.html') {
 		response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
 		return response.end(FIXTURE_HTML);
+	}
+	// Plugins: a feed page that loads its items from a JSON API, like a social timeline
+	if (path === '/feed.html') {
+		response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+		return response.end(FEED_HTML);
+	}
+	if (path === '/api/feed.json') {
+		const pageNumber =
+			Number(new URL(request.url ?? '/', 'http://x').searchParams.get('page')) || 1;
+		const items = [1, 2, 3].map((n) => ({
+			id: `${pageNumber}-${n}`,
+			text: `Post ${(pageNumber - 1) * 3 + n}`
+		}));
+		response.writeHead(200, { 'Content-Type': 'application/json' });
+		return response.end(JSON.stringify({ page: pageNumber, items }));
+	}
+	if (path === '/api/oauth/token') {
+		response.writeHead(200, { 'Content-Type': 'application/json' });
+		return response.end(JSON.stringify({ access_token: 'SECRET-TOKEN' }));
 	}
 	if (HOST_DIR && path.startsWith('/host/')) {
 		const file = resolve(HOST_DIR, `.${path.slice('/host'.length)}`);
@@ -110,7 +147,12 @@ if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings.png` });
 // 1b. Machines: two of them, a native daemon for the first
 async function addMachine(name: string): Promise<string> {
 	await page.goto(`${RELAY}/machines`);
-	await page.getByRole('button', { name: 'Add machine' }).click();
+	// A click before the page hydrates does nothing: click until the form shows up
+	for (let attempt = 0; attempt < 20; attempt++) {
+		if (await page.getByLabel('Name').isVisible()) break;
+		await page.getByRole('button', { name: 'Add machine' }).click();
+		await page.waitForTimeout(500);
+	}
 	await page.getByLabel('Name').fill(name);
 	await page.getByRole('button', { name: 'Create and show its token' }).click();
 	const env = await page.locator('[data-slot=token-reveal] pre').textContent();
@@ -197,8 +239,11 @@ await context.route('http://127.0.0.1:9/**', (route) => {
 await page.goto(authorize.toString());
 await page.waitForURL(/\/consent/, { timeout: 30_000 });
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/consent.png` });
-await page.getByRole('button', { name: 'Allow access' }).click();
-for (let i = 0; i < 60 && !callbackUrl; i++) await page.waitForTimeout(250);
+// Clicks before hydration do nothing: click again until the redirect happens
+for (let i = 0; i < 60 && !callbackUrl; i++) {
+	if (i % 8 === 0) await page.getByRole('button', { name: 'Allow access' }).click();
+	await page.waitForTimeout(250);
+}
 const code = new URL(callbackUrl).searchParams.get('code');
 assert(code, `authorization code (${callbackUrl})`);
 step('consent given, code received');
@@ -310,6 +355,8 @@ if (status.daemonsOnline < 1) {
 
 	const FIXTURE = process.env.FIXTURE;
 	if (FIXTURE) await guardFlows(FIXTURE);
+	if (FIXTURE && names.includes('script_run')) await pluginFlows(new URL(FIXTURE).origin);
+	else step('no script runner on the relay: skipping plugins');
 	if (FIXTURE) await touchKeyboardFlows(FIXTURE);
 	await machineFlows();
 }
@@ -493,6 +540,133 @@ async function guardFlows(fixture: string) {
 	step('real keyboard input from the live view reached the page (email field)');
 	assert(!filled.text.includes('secret-typed-by-human'), 'the password never reaches the agent');
 	step('the typed password is not in the snapshot the agent sees');
+}
+
+/**
+ * Plugins: scripts with a Playwright-style page run in the runner's sandbox; every call reaches
+ * the daemon as one operation (guard, redaction, hosts). Saved as plugins, found and run by name.
+ */
+async function pluginFlows(origin: string) {
+	const host = new URL(origin).hostname;
+	// The owner typed in the live view moments ago: scripts act only after that window
+	await new Promise((done) => setTimeout(done, 9000));
+	const feedScript = [
+		`await page.goto('${origin}/feed.html');`,
+		"const first = await page.waitForResponse('**/api/feed.json*');",
+		'const data = await first.json();',
+		"await page.getByRole('button', { name: 'More' }).click();",
+		"const second = await page.waitForResponse((r) => r.url().includes('page=2'));",
+		'const more = await second.json();',
+		"const texts = await page.getByRole('listitem').allInnerTexts();",
+		'return { items: [...data.items, ...more.items].slice(0, input.count), texts, title: await page.title(), url: page.url() };'
+	].join('\n');
+
+	const ran = await callText('script_run', {
+		code: feedScript,
+		hosts: [host],
+		input: { count: 5 }
+	});
+	assert(!ran.isError, `script_run: ${ran.text.slice(0, 1500)}`);
+	const result = JSON.parse(/--- Result[^\n]*\n([\s\S]*?)\n--- End of result/.exec(ran.text)![1]!);
+	assert(
+		result.items.length === 5 && result.items[4].text === 'Post 5' && result.texts.length === 6,
+		`JSON intercepted from two responses and DOM read: ${JSON.stringify(result)}`
+	);
+	assert(result.title === 'Feed' && result.url.endsWith('/feed.html'), 'title and url()');
+	step('script_run: goto, waitForResponse (glob and predicate) + json(), click, allInnerTexts');
+
+	const authHidden = await callText('script_run', {
+		code: [
+			`await page.goto('${origin}/feed.html');`,
+			"await page.waitForResponse('**/api/feed.json*');",
+			"try { await page.waitForResponse('**/oauth/**', { timeout: 2000 }); return 'leaked'; }",
+			"catch { return 'hidden'; }"
+		].join('\n'),
+		hosts: [host]
+	});
+	assert(authHidden.text.includes('"hidden"'), `auth endpoints never recorded: ${authHidden.text}`);
+	step('responses of sign-in/token endpoints are never visible to scripts');
+
+	const typeError = await callText('script_run', {
+		code: "const n: number = 'x';\nawait page.evaluate(() => 1);",
+		hosts: [host]
+	});
+	assert(
+		typeError.isError && /script\.ts:1:/.test(typeError.text) && /evaluate/.test(typeError.text),
+		`type errors with the author's line numbers: ${typeError.text}`
+	);
+	step("type errors come back with the script's own line numbers (no evaluate in the API)");
+
+	const outside = await callText('script_run', {
+		code: "await page.goto('https://example.com');",
+		hosts: [host]
+	});
+	assert(
+		outside.isError && /not one of the script's hosts/.test(outside.text),
+		`navigation limited to the declared hosts: ${outside.text}`
+	);
+	step('navigation outside the declared hosts is refused by the daemon');
+
+	const saved = await callText('plugin_save', {
+		name: 'fixture.feed',
+		title: 'Latest posts of the fixture feed',
+		description: 'Reads the feed through its JSON API; count = how many posts.',
+		hosts: [host],
+		inputSchema: {
+			type: 'object',
+			properties: { count: { type: 'integer', minimum: 1, maximum: 6, default: 3 } }
+		},
+		outputSchema: { type: 'object', required: ['items'] },
+		code: feedScript
+	});
+	assert(saved.text.includes('Saved fixture.feed v1 (new plugin)'), `plugin saved: ${saved.text}`);
+	const found = await callText('plugin_search', { query: 'feed' });
+	assert(found.text.includes('fixture.feed [draft v1'), `plugin found: ${found.text}`);
+	const described = await callText('plugin_describe', { name: 'fixture.feed' });
+	assert(described.text.includes('Input type: { count?: number }'), `described: ${described.text}`);
+	const badInput = await callText('plugin_run', { name: 'fixture.feed', input: { count: 99 } });
+	assert(badInput.isError && badInput.text.includes('schema'), `input validated: ${badInput.text}`);
+	const viaPlugin = await callText('plugin_run', { name: 'fixture.feed', input: {} });
+	const viaResult = JSON.parse(
+		/--- Result[^\n]*\n([\s\S]*?)\n--- End of result/.exec(viaPlugin.text)?.[1] ?? 'null'
+	);
+	assert(
+		!viaPlugin.isError && viaResult?.items.length === 3,
+		`plugin_run with the schema default (3): ${viaPlugin.text.slice(0, 800)}`
+	);
+	step('plugin_save → plugin_search → plugin_describe → plugin_run (input validated, defaults)');
+
+	// The guard still decides inside scripts: paying pauses the run until the owner approves
+	const payScript = [
+		`await page.goto('${origin}/checkout.html');`,
+		"await page.getByRole('button', { name: 'Pay €48.90' }).click();",
+		"return await page.locator('#out').innerText();"
+	].join('\n');
+	const paused = await callText('script_run', { code: payScript, hosts: [host] });
+	const executionId = /Execution id: ([\w-]+)/.exec(paused.text)?.[1];
+	assert(executionId && paused.text.includes('Paused'), `pay paused the script: ${paused.text}`);
+	step('a script clicking "Pay" pauses for the owner (guard in the daemon)');
+	const waiting = callText('script_resume', { executionId });
+	await page.goto(`${RELAY}/approvals`);
+	await page
+		.getByRole('link', { name: /Pay €48\.90/ })
+		.first()
+		.click();
+	await page.getByRole('button', { name: 'Approve' }).click();
+	const resumed = await waiting;
+	assert(resumed.text.includes('"PAID"'), `resumed after approval: ${resumed.text}`);
+	step('owner approved → script_resume continued the run (no step repeated) → "PAID"');
+
+	await page.goto(`${RELAY}/plugins`);
+	await page.getByText('fixture.feed').waitFor();
+	if (SHOTS) await page.screenshot({ path: `${SHOTS}/plugins.png` });
+	await page.goto(`${RELAY}/plugins/fixture.feed`);
+	await page.getByRole('button', { name: 'Activate v1' }).click();
+	await page.getByText('Runs with plugin_run').waitFor();
+	if (SHOTS) await page.screenshot({ path: `${SHOTS}/plugin.png`, fullPage: true });
+	const active = await callText('plugin_search', { query: 'feed' });
+	assert(active.text.includes('fixture.feed [active v1]'), `activated on the site: ${active.text}`);
+	step('owner activated v1 on the relay site');
 }
 
 // The chat panel (MCP App) in a test host, like Claude renders it

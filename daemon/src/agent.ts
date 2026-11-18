@@ -11,6 +11,7 @@ import {
 	MAX_SNAPSHOT_CHARS,
 	type Action,
 	type ActionReview,
+	type LocatorChain,
 	type ActResult,
 	type PageSnapshot,
 	type ReadResult,
@@ -18,6 +19,7 @@ import {
 } from 'protocol';
 import { withTimeout, type HomeBrowser } from './browser.ts';
 import { RpcFailure } from './errors.ts';
+import { buildLocator } from './locators.ts';
 import { redact, screenshotMask, secretValues } from './secrets.ts';
 import {
 	assessElementAction,
@@ -169,8 +171,18 @@ export class Agent {
 
 	// ─── Acting ─────────────────────────────────────────────────────────────────────────
 
-	act(action: Action, tabId?: string): Promise<ActResult> {
-		return this.#serial(() => this.#act(action, tabId, false));
+	/** `snapshot: false` (scripts): the result carries no page snapshot */
+	act(action: Action, tabId?: string, options: { snapshot?: boolean } = {}): Promise<ActResult> {
+		return this.#serial(() => this.#act(action, tabId, false, options.snapshot ?? true));
+	}
+
+	/** Runs `task` in the action queue: scripts' own steps never interleave with agent actions */
+	serial<T>(task: () => Promise<T>): Promise<T> {
+		return this.#serial(task);
+	}
+
+	get guard(): GuardConfig {
+		return this.#guard;
 	}
 
 	confirm(pendingId: string): Promise<ActResult> {
@@ -183,7 +195,7 @@ export class Agent {
 					'The page changed since the approval was asked. Take a new snapshot and try again.'
 				);
 			}
-			return this.#act(pending.action, pending.tabId, true);
+			return this.#act(pending.action, pending.tabId, true, true);
 		});
 	}
 
@@ -200,7 +212,16 @@ export class Agent {
 		return pending;
 	}
 
-	async #act(action: Action, tabId: string | undefined, approved: boolean): Promise<ActResult> {
+	async #act(
+		action: Action,
+		tabId: string | undefined,
+		approved: boolean,
+		withSnapshot: boolean
+	): Promise<ActResult> {
+		const done = (page: Page, note?: string): Promise<ActResult> =>
+			withSnapshot
+				? this.#done(page, note)
+				: Promise.resolve({ status: 'done', page: null, ...(note ? { note } : {}) });
 		for (const [id, pending] of this.#pending) {
 			if (Date.now() - pending.createdAt > PENDING_TTL_MS) this.#pending.delete(id);
 		}
@@ -215,14 +236,14 @@ export class Agent {
 			const verdict = assessNavigation(url, this.#guard);
 			if (verdict.verdict === 'block') throw new RpcFailure('BLOCKED_HOST', verdict.reason);
 			await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS });
-			return this.#done(page);
+			return done(page);
 		}
 		if (action.kind === 'history') {
 			const options = { waitUntil: 'domcontentloaded' as const, timeout: NAVIGATION_TIMEOUT_MS };
 			if (action.direction === 'back') await page.goBack(options);
 			else if (action.direction === 'forward') await page.goForward(options);
 			else await page.reload(options);
-			return this.#done(page);
+			return done(page);
 		}
 		if (action.kind === 'wait') {
 			if (action.text) {
@@ -233,7 +254,7 @@ export class Agent {
 			} else {
 				await page.waitForTimeout(Math.min((action.seconds ?? 2) * 1000, 30_000));
 			}
-			return this.#done(page);
+			return done(page);
 		}
 		if (action.kind === 'scroll') {
 			const target = action.ref ? await this.#locate(page, action.ref) : null;
@@ -245,11 +266,18 @@ export class Agent {
 			await page.mouse.move(width / 2, height / 2);
 			await page.mouse.wheel(dx * 0.8 * pages, dy * 0.8 * pages);
 			await page.waitForTimeout(400);
-			return this.#done(page);
+			return done(page);
 		}
 
 		// Element actions: guard first, unless the human already approved this exact action
-		const target = action.kind === 'press' ? null : await this.#locate(page, action.ref);
+		const target =
+			action.kind === 'press'
+				? action.locator
+					? await this.#locateChain(page, action.locator)
+					: null
+				: action.locator
+					? await this.#locateChain(page, action.locator)
+					: await this.#locate(page, action.ref);
 		const facts = target
 			? await target
 					.evaluate(collectFacts, undefined, { timeout: ACTION_TIMEOUT_MS })
@@ -310,13 +338,16 @@ export class Agent {
 				await target!.selectOption(action.values, { timeout: ACTION_TIMEOUT_MS });
 				break;
 			case 'press':
-				await page.keyboard.press(action.key);
+				if (target) await target.press(action.key, { timeout: ACTION_TIMEOUT_MS });
+				else await page.keyboard.press(action.key);
 				break;
 		}
 		await settle(page);
+		// Scripts stay on their own tab: what opened elsewhere is not theirs to report
+		if (!withSnapshot) return done(page);
 		// A click can open a new tab: report the active one
 		const active = this.#browser.activePage() ?? page;
-		return this.#done(
+		return done(
 			active,
 			active !== page ? 'The action opened a new tab; it is now active.' : undefined
 		);
@@ -338,6 +369,26 @@ export class Agent {
 		await this.#browser.closeTab(action.tabId);
 		const page = this.#browser.activePage();
 		return page ? this.#done(page) : { status: 'done', page: null };
+	}
+
+	/** A script's locator: like a ref, it must match something now */
+	async #locateChain(page: Page, chain: LocatorChain): Promise<Locator> {
+		const locator = buildLocator(page, chain);
+		await locator
+			.first()
+			.waitFor({ state: 'attached', timeout: ACTION_TIMEOUT_MS })
+			.catch(() => {
+				throw new RpcFailure('STALE_REF', 'No element matches this locator on the page.');
+			});
+		// Strict, like Playwright: the guard must judge the one element that will be acted on
+		const count = await locator.count();
+		if (count !== 1) {
+			throw new RpcFailure(
+				'BAD_INPUT',
+				`strict mode violation: the locator matches ${count} elements. Use .first(), .nth(i) or a more specific locator.`
+			);
+		}
+		return locator;
 	}
 
 	async #locate(page: Page, ref: string): Promise<Locator> {

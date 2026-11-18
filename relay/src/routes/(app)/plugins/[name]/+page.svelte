@@ -1,0 +1,219 @@
+<script lang="ts">
+	import Ban from '@lucide/svelte/icons/ban';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import {
+		Boundary,
+		Callout,
+		CodeBlock,
+		ConfirmDialog,
+		ItemList,
+		KeyValueList,
+		Page,
+		Section,
+		StatusBadge
+	} from '#lib/components/app/index.ts';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { attempt } from '#lib/core/attempt.ts';
+	import {
+		activatePlugin,
+		deletePlugin,
+		editPlugin,
+		getPlugin,
+		setPluginDisabled
+	} from '#lib/functions/plugins.remote.ts';
+
+	const name = $derived(page.params.name!);
+	const version = $derived(Number(page.url.searchParams.get('v')) || undefined);
+	let confirmDelete = $state(false);
+	let editing = $state(false);
+	let code = $state('');
+	let description = $state('');
+	let note = $state('');
+
+	const versionHref = (v: number) =>
+		`${resolve('/(app)/plugins/[name]', { name })}?v=${v}` as const;
+
+	const args = $derived(version ? { name, version } : { name });
+	const reload = () => getPlugin(args).refresh();
+
+	const activate = (v: number) =>
+		attempt(activatePlugin({ name, version: v }).then(reload), `v${v} is active`);
+	const toggle = (disabled: boolean) =>
+		attempt(setPluginDisabled({ name, disabled }).then(reload), disabled ? 'Disabled' : 'Enabled');
+	const remove = () =>
+		attempt(
+			deletePlugin(name).then(() => goto(resolve('/(app)/plugins'))),
+			'Plugin deleted'
+		);
+	const save = (baseVersion: number) =>
+		attempt(
+			editPlugin({ name, baseVersion, code, description, note }).then(() => {
+				editing = false;
+				// The new version is the active one, which the page shows without ?v=
+				return goto(resolve('/(app)/plugins/[name]', { name }), { replaceState: true });
+			}),
+			'Saved as a new active version'
+		);
+</script>
+
+<Boundary>
+	{@const plugin = await getPlugin(args)}
+	{@const shown = plugin.shown}
+	<Page
+		variant="detail"
+		title={plugin.name}
+		description={shown.title}
+		back={{ href: resolve('/(app)/plugins'), label: 'Plugins' }}
+	>
+		{#snippet meta()}<StatusBadge status={plugin.state} />{/snippet}
+		{#snippet actions()}
+			{#if plugin.activeVersion !== shown.version}
+				<Button icon={CircleCheck} onclick={() => activate(shown.version)}>
+					Activate v{shown.version}
+				</Button>
+			{/if}
+			<Button variant="outline" icon={Ban} onclick={() => toggle(!plugin.disabled)}>
+				{plugin.disabled ? 'Enable' : 'Disable'}
+			</Button>
+		{/snippet}
+
+		{#if plugin.state === 'review'}
+			<Callout
+				tone="pending"
+				title="v{plugin.latestVersion} waits for your review"
+				description="Agents keep running v{plugin.activeVersion} until you activate the new one."
+			>
+				{#snippet action()}
+					{#if shown.version !== plugin.latestVersion}
+						<Button variant="outline" size="sm" href={versionHref(plugin.latestVersion)}>
+							Review v{plugin.latestVersion}
+						</Button>
+					{/if}
+				{/snippet}
+			</Callout>
+		{:else if plugin.state === 'draft'}
+			<Callout
+				tone="warning"
+				title="Not reviewed yet"
+				description="Agents run the latest draft until you activate a version."
+			/>
+		{/if}
+
+		<Section title="Version {shown.version}">
+			<KeyValueList
+				columns={2}
+				items={[
+					{
+						label: 'Status',
+						value:
+							shown.version === plugin.runnableVersion
+								? 'Runs with plugin_run'
+								: 'Not used by plugin_run'
+					},
+					{
+						label: 'Written by',
+						value: shown.author === 'owner' ? 'You' : (shown.clientName ?? 'An agent')
+					},
+					{ label: 'Saved', value: shown.createdAt, type: 'datetime' },
+					{ label: 'Hosts', value: shown.hosts, type: 'list' },
+					{ label: 'Note', value: shown.note },
+					{ label: 'Input', value: shown.inputType, type: 'mono' },
+					{
+						label: 'Runs',
+						value: `${plugin.runCount} (${plugin.failCount} failed)`
+					},
+					{ label: 'Last run', value: plugin.lastRunAt, type: 'datetime' },
+					{ label: 'Last error', value: plugin.lastError }
+				]}
+			/>
+			<p class="mt-3 text-sm whitespace-pre-line text-muted-foreground">{shown.description}</p>
+		</Section>
+
+		<Section
+			title="Code"
+			description="Runs in a sandbox; each browser call goes through the guard."
+		>
+			{#snippet actions()}
+				{#if !editing}
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={() => {
+							code = shown.code;
+							description = shown.description;
+							note = '';
+							editing = true;
+						}}>Edit</Button
+					>
+				{/if}
+			{/snippet}
+			{#if editing}
+				<div class="flex flex-col gap-3">
+					<Textarea class="min-h-80 mono text-xs" bind:value={code} aria-label="Code" />
+					<Textarea bind:value={description} aria-label="Description" />
+					<Textarea bind:value={note} placeholder="What changed (optional)" aria-label="Note" />
+					<div class="flex gap-2">
+						<Button onclick={() => save(shown.version)}>Save as active version</Button>
+						<Button variant="ghost" onclick={() => (editing = false)}>Cancel</Button>
+					</div>
+				</div>
+			{:else}
+				<CodeBlock code={shown.code} label="Code" />
+			{/if}
+		</Section>
+
+		<Section title="Input schema">
+			<CodeBlock code={shown.inputSchema} label="Input schema" size="auto" />
+		</Section>
+		{#if shown.outputSchema}
+			<Section title="Output schema">
+				<CodeBlock code={shown.outputSchema} label="Output schema" size="auto" />
+			</Section>
+		{/if}
+
+		<Section title="Versions" variant="flush">
+			<ItemList
+				variant="inset"
+				label="Versions"
+				empty="No versions."
+				items={plugin.versions.map((v) => ({
+					id: String(v.version),
+					title: `v${v.version}`,
+					description: v.note ?? undefined,
+					time: v.createdAt,
+					details: [v.author === 'owner' ? 'you' : (v.clientName ?? 'agent')],
+					status:
+						v.version === plugin.activeVersion
+							? 'active'
+							: v.version === plugin.runnableVersion
+								? 'draft'
+								: undefined,
+					href: versionHref(v.version)
+				}))}
+			/>
+		</Section>
+
+		<Section
+			title="Delete"
+			tone="danger"
+			description="Removes the plugin and all its versions. Agents can save it again."
+		>
+			<Button variant="destructive" size="sm" icon={Trash2} onclick={() => (confirmDelete = true)}>
+				Delete {plugin.name}
+			</Button>
+		</Section>
+
+		<ConfirmDialog
+			bind:open={confirmDelete}
+			title="Delete {plugin.name}?"
+			description="All its versions are deleted."
+			confirmLabel="Delete"
+			onConfirm={remove}
+		/>
+	</Page>
+</Boundary>

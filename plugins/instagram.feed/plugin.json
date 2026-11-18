@@ -1,0 +1,239 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "instagram.feed",
+	"version": 1,
+	"draft": true,
+	"title": "Latest posts and reels from your Instagram home feed",
+	"description": "Reads the owner's Instagram home feed (needs the owner logged in to instagram.com; read only: no likes, follows or comments) from Instagram's own GraphQL responses. Each post: author, caption, kind (image, video, carousel, reel), time, location, likes/comments/views when shown, and its images (carousel items included, video covers). Ads are skipped; suggested posts only with includeSuggested. About 12 posts per page, more by scrolling.",
+	"category": "social",
+	"tags": ["instagram", "feed", "timeline", "posts"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#e1306c",
+	"hosts": ["instagram.com", "cdninstagram.com", "fbcdn.net"],
+	"prompts": [
+		"What's new in my Instagram feed?",
+		"Summarize the last 10 posts in my Instagram feed"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"properties": {
+			"count": {
+				"type": "integer",
+				"description": "Posts to return",
+				"minimum": 1,
+				"maximum": 50,
+				"default": 12
+			},
+			"includeSuggested": {
+				"type": "boolean",
+				"description": "Include suggested posts",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["returned", "posts"],
+		"properties": {
+			"returned": {
+				"type": "integer"
+			},
+			"skippedAds": {
+				"type": "integer"
+			},
+			"posts": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"url": {
+							"type": "string"
+						},
+						"kind": {
+							"type": "string",
+							"description": "image, video, carousel or reel"
+						},
+						"caption": {
+							"type": "string"
+						},
+						"createdAt": {
+							"type": ["string", "null"]
+						},
+						"likes": {
+							"type": ["number", "null"],
+							"description": "null when hidden"
+						},
+						"comments": {
+							"type": ["number", "null"]
+						},
+						"views": {
+							"type": ["number", "null"],
+							"description": "Reels and videos"
+						},
+						"media": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"preview": {
+										"type": ["string", "null"],
+										"description": "Image or video cover"
+									},
+									"video": {
+										"type": "boolean"
+									},
+									"link": {
+										"type": "string"
+									}
+								}
+							}
+						},
+						"author": {
+							"type": "object",
+							"properties": {
+								"username": {
+									"type": ["string", "null"]
+								},
+								"name": {
+									"type": ["string", "null"]
+								},
+								"avatar": {
+									"type": ["string", "null"]
+								},
+								"verified": {
+									"type": "boolean"
+								}
+							}
+						},
+						"location": {
+							"type": ["string", "null"]
+						}
+					},
+					"required": ["id", "url", "kind", "author", "caption", "media"]
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "List",
+		"items": "$.posts",
+		"empty": "No posts",
+		"item": {
+			"type": "Card",
+			"children": [
+				{
+					"type": "Header",
+					"title": "$.author.username",
+					"subtitle": "$.location",
+					"image": "$.author.avatar",
+					"time": "$.createdAt",
+					"link": "$.url",
+					"profile": "https://www.instagram.com/{$.author.username}/"
+				},
+				{
+					"type": "Images",
+					"items": "$.media",
+					"src": "$.preview",
+					"video": "$.video",
+					"link": "$.link",
+					"size": "lg"
+				},
+				{
+					"type": "Text",
+					"value": "$.caption"
+				},
+				{
+					"type": "Stats",
+					"items": [
+						{
+							"label": "Likes",
+							"value": "$.likes",
+							"icon": "heart"
+						},
+						{
+							"label": "Comments",
+							"value": "$.comments",
+							"icon": "message"
+						},
+						{
+							"label": "Views",
+							"value": "$.views",
+							"icon": "eye"
+						}
+					]
+				}
+			]
+		}
+	},
+	"example": {
+		"input": {
+			"count": 2
+		},
+		"output": {
+			"returned": 2,
+			"skippedAds": 1,
+			"posts": [
+				{
+					"id": "3500000000000000001",
+					"url": "https://www.instagram.com/p/DAbCdEfGhIj/",
+					"kind": "image",
+					"author": {
+						"username": "lina.wanders",
+						"name": "Lina Vos",
+						"avatar": "media/avatar-lina.svg",
+						"verified": false
+					},
+					"caption": "Low tide, high spirits. 🌊",
+					"createdAt": "2026-11-18T14:10:00.000Z",
+					"location": "North Coast",
+					"likes": 842,
+					"comments": 31,
+					"views": null,
+					"media": [
+						{
+							"preview": "media/photo-coast.svg",
+							"video": false,
+							"link": "https://www.instagram.com/p/DAbCdEfGhIj/"
+						}
+					]
+				},
+				{
+					"id": "3500000000000000002",
+					"url": "https://www.instagram.com/p/DKlMnOpQrSt/",
+					"kind": "carousel",
+					"author": {
+						"username": "breadhaus",
+						"name": "Bread Haus",
+						"avatar": "media/avatar-bake.svg",
+						"verified": true
+					},
+					"caption": "Day 3 of the starter experiment: open crumb at last. Swipe for the cross-section.",
+					"createdAt": "2026-11-18T09:30:00.000Z",
+					"location": null,
+					"likes": 5120,
+					"comments": 204,
+					"views": null,
+					"media": [
+						{
+							"preview": "media/photo-bread.svg",
+							"video": false,
+							"link": "https://www.instagram.com/p/DKlMnOpQrSt/"
+						},
+						{
+							"preview": "media/photo-crumb.svg",
+							"video": false,
+							"link": "https://www.instagram.com/p/DKlMnOpQrSt/"
+						}
+					]
+				}
+			]
+		}
+	}
+}

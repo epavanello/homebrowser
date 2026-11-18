@@ -1,0 +1,285 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "instagram.profile",
+	"version": 1,
+	"draft": true,
+	"title": "An Instagram profile: bio, counts and latest posts and reels",
+	"description": "Reads one Instagram profile (needs the owner logged in to instagram.com; read only): username, name, bio, picture, verification, posts/followers/following counts as Instagram shows them (\"12.4K\"), whether it is private, and its latest posts and reels (caption, kind, time, likes, comments, views, images) from Instagram's own GraphQL responses, or from the grid (caption from the image description only) when those are not available. Private accounts the owner does not follow return the profile only.",
+	"category": "social",
+	"tags": ["instagram", "profile", "posts", "reels"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#e1306c",
+	"hosts": ["instagram.com", "cdninstagram.com", "fbcdn.net"],
+	"prompts": [
+		"Show me the Instagram profile of @someone with their last posts",
+		"How many followers does this Instagram account have? <link>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["username"],
+		"properties": {
+			"username": {
+				"type": "string",
+				"description": "@name, name or the profile link",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"count": {
+				"type": "integer",
+				"description": "Posts to return",
+				"minimum": 1,
+				"maximum": 50,
+				"default": 12
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["profile", "returned", "posts"],
+		"properties": {
+			"profile": {
+				"type": "object",
+				"properties": {
+					"username": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"bio": {
+						"type": ["string", "null"]
+					},
+					"avatar": {
+						"type": ["string", "null"]
+					},
+					"verified": {
+						"type": "boolean"
+					},
+					"posts": {
+						"type": ["string", "null"]
+					},
+					"followers": {
+						"type": ["string", "null"]
+					},
+					"following": {
+						"type": ["string", "null"]
+					},
+					"private": {
+						"type": "boolean"
+					}
+				},
+				"required": ["username", "url"]
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"posts": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"url": {
+							"type": "string"
+						},
+						"kind": {
+							"type": "string",
+							"description": "image, video, carousel or reel"
+						},
+						"caption": {
+							"type": "string"
+						},
+						"createdAt": {
+							"type": ["string", "null"]
+						},
+						"likes": {
+							"type": ["number", "null"],
+							"description": "null when hidden"
+						},
+						"comments": {
+							"type": ["number", "null"]
+						},
+						"views": {
+							"type": ["number", "null"],
+							"description": "Reels and videos"
+						},
+						"media": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"preview": {
+										"type": ["string", "null"],
+										"description": "Image or video cover"
+									},
+									"video": {
+										"type": "boolean"
+									},
+									"link": {
+										"type": "string"
+									}
+								}
+							}
+						},
+						"pinned": {
+							"type": "boolean"
+						}
+					},
+					"required": ["id", "url", "kind", "caption", "media"]
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Stack",
+		"children": [
+			{
+				"type": "Card",
+				"children": [
+					{
+						"type": "Header",
+						"title": "$.profile.username",
+						"subtitle": "$.profile.name",
+						"image": "$.profile.avatar",
+						"link": "$.profile.url",
+						"profile": "$.profile.url"
+					},
+					{
+						"type": "Text",
+						"value": "$.profile.bio"
+					},
+					{
+						"type": "Stats",
+						"items": [
+							{
+								"label": "Posts",
+								"value": "$.profile.posts",
+								"icon": "tag"
+							},
+							{
+								"label": "Followers",
+								"value": "$.profile.followers",
+								"icon": "user"
+							},
+							{
+								"label": "Following",
+								"value": "$.profile.following",
+								"icon": "user"
+							}
+						]
+					}
+				]
+			},
+			{
+				"type": "List",
+				"items": "$.posts",
+				"empty": "No posts",
+				"item": {
+					"type": "Card",
+					"children": [
+						{
+							"type": "Images",
+							"items": "$.media",
+							"src": "$.preview",
+							"video": "$.video",
+							"link": "$.link",
+							"size": "md"
+						},
+						{
+							"type": "Text",
+							"value": "$.caption"
+						},
+						{
+							"type": "Stats",
+							"items": [
+								{
+									"label": "Likes",
+									"value": "$.likes",
+									"icon": "heart"
+								},
+								{
+									"label": "Comments",
+									"value": "$.comments",
+									"icon": "message"
+								},
+								{
+									"label": "Views",
+									"value": "$.views",
+									"icon": "eye"
+								}
+							]
+						}
+					]
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"username": "@breadhaus",
+			"count": 2
+		},
+		"output": {
+			"profile": {
+				"username": "breadhaus",
+				"url": "https://www.instagram.com/breadhaus/",
+				"name": "Bread Haus",
+				"bio": "Small-batch sourdough, big opinions about crust.",
+				"avatar": "media/avatar-bake.svg",
+				"verified": true,
+				"posts": "318",
+				"followers": "12.4K",
+				"following": "201",
+				"private": false
+			},
+			"returned": 2,
+			"posts": [
+				{
+					"id": "3500000000000000002",
+					"url": "https://www.instagram.com/p/DKlMnOpQrSt/",
+					"kind": "carousel",
+					"caption": "Open crumb at last.",
+					"createdAt": "2026-11-18T09:30:00.000Z",
+					"pinned": true,
+					"likes": 5120,
+					"comments": 204,
+					"views": null,
+					"media": [
+						{
+							"preview": "media/photo-bread.svg",
+							"video": false,
+							"link": "https://www.instagram.com/p/DKlMnOpQrSt/"
+						}
+					]
+				},
+				{
+					"id": "3500000000000000003",
+					"url": "https://www.instagram.com/p/DUvWxYzAbCd/",
+					"kind": "image",
+					"caption": "Crumb shot, as promised.",
+					"createdAt": "2026-11-16T18:00:00.000Z",
+					"pinned": false,
+					"likes": 2210,
+					"comments": 58,
+					"views": null,
+					"media": [
+						{
+							"preview": "media/photo-crumb.svg",
+							"video": false,
+							"link": "https://www.instagram.com/p/DUvWxYzAbCd/"
+						}
+					]
+				}
+			]
+		}
+	}
+}

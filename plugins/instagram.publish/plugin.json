@@ -1,0 +1,160 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "instagram.publish",
+	"version": 1,
+	"draft": true,
+	"title": "Publish on Instagram: a photo, a carousel of up to 10, or a reel",
+	"description": "ACTS: publishes on the owner's Instagram account through instagram.com's \"Create\" dialog (needs the owner logged in). One image makes a post, 2-10 images and videos a carousel, one video a reel; media are public https URLs the browser downloads. Instagram's rules are checked before the dialog opens, with a message naming the problem: 1-10 items, caption up to 2,200 characters, at most 30 hashtags and 20 @mentions, JPG/PNG/WebP/HEIC images and MP4/MOV videos, alt text for images only. Optional: crop (original, square 1:1, portrait 4:5, landscape 16:9; Instagram crops to square by default), a location (first match), alt texts, hide like counts, turn off comments, keep a reel off the feed. dryRun: true fills everything and stops before Share. Returns the new post's link when Instagram reports it.",
+	"category": "social",
+	"tags": ["instagram", "post", "reel", "carousel", "publish"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#e1306c",
+	"hosts": ["instagram.com", "cdninstagram.com", "fbcdn.net"],
+	"prompts": [
+		"Post this photo on Instagram with the caption <text>: <url>",
+		"Publish these 4 photos as an Instagram carousel: <urls>",
+		"Post this video as a reel: <url>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["media"],
+		"properties": {
+			"media": {
+				"type": "array",
+				"items": {
+					"type": "string",
+					"pattern": "^https://",
+					"maxLength": 2000
+				},
+				"description": "Public https URLs in order: images and/or videos",
+				"minItems": 1,
+				"maxItems": 10
+			},
+			"caption": {
+				"type": "string",
+				"description": "Up to 2,200 characters, 30 hashtags, 20 mentions",
+				"maxLength": 2200
+			},
+			"crop": {
+				"type": "string",
+				"description": "Aspect ratio (Instagram's default is square)",
+				"enum": ["original", "square", "portrait", "landscape"]
+			},
+			"altTexts": {
+				"type": "array",
+				"items": {
+					"type": "string",
+					"maxLength": 100
+				},
+				"description": "Alt text per image, in media order",
+				"maxItems": 10
+			},
+			"location": {
+				"type": "string",
+				"description": "A place name to tag (the first match)",
+				"maxLength": 100
+			},
+			"hideLikes": {
+				"type": "boolean",
+				"description": "Hide like and view counts",
+				"default": false
+			},
+			"disableComments": {
+				"type": "boolean",
+				"description": "Turn off commenting",
+				"default": false
+			},
+			"shareToFeed": {
+				"type": "boolean",
+				"description": "Reels: also show in the feed",
+				"default": true
+			},
+			"dryRun": {
+				"type": "boolean",
+				"description": "Fill everything but do not share",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["status", "url", "kind", "media", "caption"],
+		"properties": {
+			"status": {
+				"type": "string",
+				"enum": ["published", "dry_run"]
+			},
+			"url": {
+				"type": ["string", "null"]
+			},
+			"code": {
+				"type": ["string", "null"]
+			},
+			"kind": {
+				"type": "string",
+				"description": "post, carousel or reel"
+			},
+			"media": {
+				"type": "integer"
+			},
+			"caption": {
+				"type": "string"
+			},
+			"notes": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Header",
+				"title": "Instagram {$.kind}",
+				"subtitle": "{$.media} media · {$.status}",
+				"link": "$.url"
+			},
+			{
+				"type": "Text",
+				"value": "$.caption"
+			},
+			{
+				"type": "Link",
+				"href": "$.url",
+				"label": "Open on Instagram"
+			},
+			{
+				"type": "List",
+				"items": "$.notes",
+				"item": {
+					"type": "Text",
+					"value": "$",
+					"tone": "muted"
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"media": ["https://cdn.example.com/bread.jpg"],
+			"caption": "Day 3 of the starter experiment. #sourdough",
+			"crop": "portrait"
+		},
+		"output": {
+			"status": "published",
+			"url": "https://www.instagram.com/p/DKlMnOpQrSt/",
+			"code": "DKlMnOpQrSt",
+			"kind": "post",
+			"media": 1,
+			"caption": "Day 3 of the starter experiment. #sourdough",
+			"notes": []
+		}
+	}
+}

@@ -432,7 +432,9 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					.string()
 					.min(1)
 					.max(2000)
-					.describe('When to use it, what it returns, its limits (e.g. needs the owner logged in)'),
+					.describe(
+						'A few sentences: when to use it, what it returns, its limits (e.g. needs the owner logged in). Inputs and outputs are shown from the schemas: do not list them here.'
+					),
 				hosts: hostList,
 				inputSchema: z
 					.record(z.string(), z.unknown())
@@ -443,7 +445,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					.record(z.string(), z.unknown())
 					.optional()
 					.describe(
-						'JSON Schema of the returned value (recommended: results are checked against it)'
+						'JSON Schema of the returned value (recommended: results are checked against it; $defs and local $ref are fine). Return what callers usually need, not every field the site sends: every field costs tokens on every run.'
 					),
 				code: z.string().min(1).max(64_000).describe('The script (same as script_run)'),
 				view: z

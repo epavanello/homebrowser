@@ -35,3 +35,26 @@ describe('plugin schemas', () => {
 		expect(compileSchema('string', 'inputSchema').ok).toBe(false);
 	});
 });
+
+describe('plugin schemas with definitions', () => {
+	test('recursive $defs validate results', () => {
+		const schema = {
+			type: 'object',
+			properties: { posts: { type: 'array', items: { $ref: '#/$defs/Post' } } },
+			$defs: {
+				Post: {
+					type: 'object',
+					required: ['text'],
+					properties: {
+						text: { type: 'string' },
+						quoted: { anyOf: [{ $ref: '#/$defs/Post' }, { type: 'null' }] }
+					}
+				}
+			}
+		};
+		expect(
+			parseValue(schema, { posts: [{ text: 'a', quoted: { text: 'b', quoted: null } }] }, 'R').ok
+		).toBe(true);
+		expect(parseValue(schema, { posts: [{ quoted: null }] }, 'R').ok).toBe(false);
+	});
+});

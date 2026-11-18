@@ -45,7 +45,16 @@ const KEY = /^[A-Za-z_$][\w$]*$/;
 const MAX_DEPTH = 8;
 
 /** A TypeScript type for values of `schema` (best effort: `unknown` for what it cannot say) */
-export function schemaToType(schema: unknown, depth = 0): string {
+export function schemaToType(raw: unknown, depth = 0, root: unknown = raw): string {
+	let schema = raw;
+	// Local references (`#/$defs/Post`); recursion stops at MAX_DEPTH as `unknown`
+	for (let hops = 0; isObject(schema) && typeof schema.$ref === 'string' && hops < 8; hops++) {
+		let target: unknown = root;
+		for (const part of schema.$ref.replace(/^#\/?/, '').split('/').filter(Boolean)) {
+			target = isObject(target) ? target[part] : undefined;
+		}
+		schema = target;
+	}
 	if (!isObject(schema) || depth > MAX_DEPTH) return 'unknown';
 	if (Array.isArray(schema.enum)) {
 		const literals = schema.enum.map((value) => JSON.stringify(value)).filter(Boolean);
@@ -55,13 +64,13 @@ export function schemaToType(schema: unknown, depth = 0): string {
 	for (const key of ['anyOf', 'oneOf'] as const) {
 		const options = schema[key];
 		if (Array.isArray(options) && options.length) {
-			return options.map((option) => `(${schemaToType(option, depth + 1)})`).join(' | ');
+			return options.map((option) => `(${schemaToType(option, depth + 1, root)})`).join(' | ');
 		}
 	}
 	const type = schema.type;
 	if (Array.isArray(type)) {
 		return type
-			.map((single) => `(${schemaToType({ ...schema, type: single }, depth + 1)})`)
+			.map((single) => `(${schemaToType({ ...schema, type: single }, depth + 1, root)})`)
 			.join(' | ');
 	}
 	switch (type) {
@@ -75,19 +84,19 @@ export function schemaToType(schema: unknown, depth = 0): string {
 		case 'null':
 			return 'null';
 		case 'array':
-			return `Array<${schemaToType(schema.items, depth + 1)}>`;
+			return `Array<${schemaToType(schema.items, depth + 1, root)}>`;
 		case 'object': {
 			const properties = isObject(schema.properties) ? schema.properties : {};
 			const required = Array.isArray(schema.required) ? schema.required : [];
 			const fields = Object.entries(properties).map(([name, property]) => {
 				const key = KEY.test(name) ? name : JSON.stringify(name);
 				const optional = required.includes(name) ? '' : '?';
-				return `${key}${optional}: ${schemaToType(property, depth + 1)}`;
+				return `${key}${optional}: ${schemaToType(property, depth + 1, root)}`;
 			});
 			const extra = schema.additionalProperties;
 			if (extra === true || isObject(extra)) {
 				fields.push(
-					`[key: string]: ${extra === true ? 'unknown' : schemaToType(extra, depth + 1)}`
+					`[key: string]: ${extra === true ? 'unknown' : schemaToType(extra, depth + 1, root)}`
 				);
 			}
 			return `{ ${fields.join('; ')} }`;

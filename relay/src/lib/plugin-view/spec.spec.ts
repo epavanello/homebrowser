@@ -138,4 +138,45 @@ describe('plugin views', () => {
 			viewImages(checkView(feed, output).ok ? (feed as never) : (null as never), data)
 		).toEqual(['https://pbs.twimg.com/a.jpg', 'https://pbs.twimg.com/1.jpg']);
 	});
+
+	test('local $ref and recursive definitions are followed', () => {
+		const withDefs = {
+			type: 'object',
+			properties: { posts: { type: 'array', items: { $ref: '#/$defs/Post' } } },
+			$defs: {
+				Post: {
+					type: 'object',
+					properties: {
+						text: { type: 'string' },
+						author: { $ref: '#/$defs/Author' },
+						quoted: { anyOf: [{ $ref: '#/$defs/Post' }, { type: 'null' }] }
+					}
+				},
+				Author: { type: 'object', properties: { name: { type: 'string' } } }
+			}
+		};
+		const view = {
+			type: 'List',
+			items: '$.posts',
+			item: {
+				type: 'Stack',
+				children: [
+					{ type: 'Text', value: '$.author.name' },
+					{ type: 'Text', value: '$.quoted.author.name' },
+					{ type: 'Text', value: '$.quoted.quoted.text' }
+				]
+			}
+		};
+		expect(checkView(view, withDefs)).toMatchObject({ ok: true });
+		const wrong = checkView(
+			{ ...view, item: { type: 'Text', value: '$.author.handle' } },
+			withDefs
+		);
+		expect(wrong).toEqual({
+			ok: false,
+			problems: [
+				'view.item.value: $.author.handle is not in the output schema (fields of $.author: name).'
+			]
+		});
+	});
 });

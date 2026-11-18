@@ -181,8 +181,31 @@ type Kind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object' | 'unk
 const isObject = (item: unknown): item is Schema =>
 	typeof item === 'object' && item !== null && !Array.isArray(item);
 
-/** The schema without its `null` option (`["string","null"]`, `anyOf: [T, {type: null}]`) */
-function nonNull(schema: Schema): Schema | null {
+/** Follows local references (`#/$defs/Post`, `#/definitions/Post`), keeping sibling keys */
+function deref(schema: Schema, root: Schema): Schema | null {
+	let current = schema;
+	for (let hops = 0; typeof current.$ref === 'string'; hops++) {
+		const ref = current.$ref;
+		if (!ref.startsWith('#') || hops > 32) return null;
+		let target: unknown = root;
+		for (const part of ref.slice(1).split('/').filter(Boolean)) {
+			const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
+			target = isObject(target) ? target[key] : undefined;
+		}
+		if (!isObject(target)) return null;
+		const { $ref: _ref, ...siblings } = current;
+		current = { ...target, ...siblings };
+	}
+	return current;
+}
+
+/**
+ * The schema without its `null` option (`["string","null"]`, `anyOf: [T, {type: null}]`), with
+ * local references followed
+ */
+function nonNull(raw: Schema, root: Schema): Schema | null {
+	const schema = deref(raw, root);
+	if (!schema) return null;
 	if (Array.isArray(schema.type)) {
 		const types = schema.type.filter((type) => type !== 'null');
 		if (types.length === 1) return { ...schema, type: types[0] };
@@ -192,7 +215,7 @@ function nonNull(schema: Schema): Schema | null {
 		const options = schema[key];
 		if (Array.isArray(options)) {
 			const rest = options.filter((option) => !(isObject(option) && option.type === 'null'));
-			return rest.length === 1 && isObject(rest[0]) ? nonNull(rest[0]) : null;
+			return rest.length === 1 && isObject(rest[0]) ? nonNull(rest[0], root) : null;
 		}
 	}
 	return schema;
@@ -222,14 +245,14 @@ const describe = (kind: Kind) => (kind === 'unknown' ? 'no declared type' : kind
 type Resolved = { schema: Schema | null; kind: Kind; many: boolean };
 
 /** Follows a path in the schema, or says where it stops */
-function resolve(scope: Schema, path: string): Resolved | string {
+function resolve(scope: Schema, path: string, root: Schema): Resolved | string {
 	const segments = parsePath(path);
 	if (!segments) return `"${path}" is not a path (use $, $.field, $.list[0], $.list[*].field).`;
 	let current: Schema | null = scope;
 	let many = false;
 	let walked = '$';
 	for (const segment of segments) {
-		const here: Schema | null = current ? nonNull(current) : null;
+		const here: Schema | null = current ? nonNull(current, root) : null;
 		const kind = kindOf(here);
 		if ('key' in segment) {
 			if (kind !== 'object' || !here) {
@@ -255,7 +278,7 @@ function resolve(scope: Schema, path: string): Resolved | string {
 			} else walked += `[${segment.index}]`;
 		}
 	}
-	const schema = current ? nonNull(current) : null;
+	const schema = current ? nonNull(current, root) : null;
 	return { schema, kind: kindOf(schema), many };
 }
 
@@ -294,6 +317,7 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 		};
 	}
 
+	const root: Schema = outputSchema;
 	const problems: string[] = [];
 	let nodes = 0;
 
@@ -306,7 +330,7 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 					? form.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.path]))
 					: [];
 		for (const path of paths) {
-			const found = resolve(scope, path);
+			const found = resolve(scope, path, root);
 			if (typeof found === 'string') problems.push(`${where}: ${found}`);
 			else if (found.many)
 				problems.push(`${where}: ${path} gives a list; use it in Images, or a List.`);
@@ -323,7 +347,7 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 			problems.push(`${where}: "${path}" must be a path to an array, e.g. $.items.`);
 			return null;
 		}
-		const found = resolve(scope, path);
+		const found = resolve(scope, path, root);
 		if (typeof found === 'string') {
 			problems.push(`${where}: ${found}`);
 			return null;
@@ -401,7 +425,7 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 			);
 			return;
 		}
-		const found = resolve(scope, raw);
+		const found = resolve(scope, raw, root);
 		if (typeof found === 'string') {
 			problems.push(`${where}: ${found}`);
 			return;
@@ -412,7 +436,7 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 				found.kind === 'array' &&
 				!found.many &&
 				kindOf(
-					found.schema && isObject(found.schema.items) ? nonNull(found.schema.items) : null
+					found.schema && isObject(found.schema.items) ? nonNull(found.schema.items, root) : null
 				) === 'string');
 		if (!ok) {
 			problems.push(

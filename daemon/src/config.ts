@@ -86,8 +86,8 @@ export function loadConfig() {
 		 */
 		startXvfb: platform() === 'linux' && optional(process.env.START_XVFB) !== 'false',
 		/**
-		 * A real window placed off screen: still rendered and visible to pages (not headless),
-		 * but out of the way on a desktop you work at. Ignored on Xvfb, already private.
+		 * A real window, minimized (and placed off screen): still rendered and visible to pages
+		 * (not headless), but out of the way on a desktop you work at. Ignored on Xvfb.
 		 */
 		hideWindow: optional(process.env.HIDE_WINDOW) === 'true',
 		/** Browser language: the machine's own locale unless set */

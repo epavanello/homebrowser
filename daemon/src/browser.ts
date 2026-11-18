@@ -169,6 +169,7 @@ export class HomeBrowser {
 
 	#adopt(page: Page, activate: boolean): void {
 		if (this.#ids.has(page)) return;
+		void this.#hide(page);
 		const id = `t${this.#nextId++}`;
 		this.#ids.set(page, id);
 		this.#pages.set(id, page);
@@ -226,8 +227,33 @@ export class HomeBrowser {
 	async selectTab(tabId: string): Promise<Page> {
 		const page = this.page(tabId);
 		this.#setActive(tabId);
-		await page.bringToFront().catch(() => {});
+		await this.front(page);
 		return page;
+	}
+
+	/**
+	 * The page as Chrome's foreground tab (a background tab is throttled). With hideWindow, the
+	 * window goes back to minimized: bringing a tab forward restores it on macOS.
+	 */
+	async front(page: Page): Promise<void> {
+		await page.bringToFront().catch(() => {});
+		await this.#hide(page);
+	}
+
+	/**
+	 * hideWindow: minimize the page's window. A minimized window still renders (the page stays
+	 * `visible`, animation frames and screenshots keep going), unlike a headless browser.
+	 */
+	async #hide(page: Page): Promise<void> {
+		if (!this.config.hideWindow || this.config.startXvfb) return;
+		try {
+			const cdp = await page.context().newCDPSession(page);
+			const { windowId } = await cdp.send('Browser.getWindowForTarget');
+			await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+			await cdp.detach();
+		} catch {
+			// A page closing meanwhile
+		}
 	}
 
 	async closeTab(tabId?: string): Promise<void> {

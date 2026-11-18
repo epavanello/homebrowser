@@ -186,7 +186,7 @@ export class Scripts {
 		run.tabId = this.#browser.idOf(page)!;
 		// A background tab is throttled: no animation frames, no intersection observers, so
 		// infinite feeds never load more and hovers time out. The run's tab is the visible one.
-		await page.bringToFront().catch(() => {});
+		await this.#browser.front(page);
 		page.on('response', (response) => {
 			if (!recordable(response.url(), response.request().resourceType(), run.hosts)) return;
 			run.recorded.push({

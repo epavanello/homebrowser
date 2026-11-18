@@ -4,9 +4,11 @@
 	export const pluginViewVariants = tv({
 		slots: {
 			root: 'flex flex-col gap-3 p-3 text-foreground',
-			heading: 'flex items-baseline justify-between gap-2 text-xs text-muted-foreground',
-			name: 'font-medium text-foreground',
-			notice: 'rounded-lg border border-dashed p-3 text-sm text-muted-foreground'
+			heading: 'flex min-w-0 items-center justify-between gap-3 px-0.5',
+			name: 'truncate text-sm font-semibold tracking-tight text-foreground',
+			version:
+				'shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground ring-1 ring-border/60',
+			notice: 'rounded-xl border border-dashed p-4 text-sm text-muted-foreground'
 		}
 	});
 </script>
@@ -32,7 +34,7 @@
 	{:else}
 		<div class={styles.heading()}>
 			<span class={styles.name()}>{payload.plugin.title}</span>
-			<span>{payload.plugin.name} v{payload.plugin.version}</span>
+			<span class={styles.version()}>{payload.plugin.name} · v{payload.plugin.version}</span>
 		</div>
 		{#if payload.status !== 'completed'}
 			<p class={styles.notice()}>{payload.message ?? 'The plugin did not complete.'}</p>

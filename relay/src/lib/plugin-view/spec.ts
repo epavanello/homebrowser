@@ -36,6 +36,26 @@ const value = z.string().min(1).max(500);
 const label = z.string().min(1).max(80);
 const pair = z.object({ label, value }).strict();
 
+/** Icons a Stats item can carry (drawn by the panel; unknown names are rejected) */
+export const STAT_ICONS = [
+	'heart',
+	'message',
+	'repeat',
+	'eye',
+	'bookmark',
+	'star',
+	'quote',
+	'share',
+	'clock',
+	'user',
+	'tag',
+	'trend',
+	'download',
+	'price'
+] as const;
+export type StatIcon = (typeof STAT_ICONS)[number];
+const statItem = z.object({ label, value, icon: z.enum(STAT_ICONS).optional() }).strict();
+
 export type Block =
 	| { type: 'Stack'; direction?: 'column' | 'row'; children: Block[] }
 	| { type: 'List'; items: string; item: Block; empty?: string }
@@ -52,7 +72,7 @@ export type Block =
 	  }
 	| { type: 'Text'; value: string; tone?: 'default' | 'muted' | 'strong' }
 	| { type: 'Images'; src: string; size?: 'sm' | 'md' | 'lg' }
-	| { type: 'Stats'; items: { label: string; value: string }[] }
+	| { type: 'Stats'; items: { label: string; value: string; icon?: StatIcon }[] }
 	| { type: 'Fields'; items: { label: string; value: string }[] }
 	| { type: 'Table'; rows: string; columns: { label: string; value: string }[] }
 	| { type: 'Badge'; value: string }
@@ -107,7 +127,7 @@ export const blockSchema: z.ZodType<Block> = z.lazy(() =>
 				size: z.enum(['sm', 'md', 'lg']).optional()
 			})
 			.strict(),
-		z.object({ type: z.literal('Stats'), items: z.array(pair).min(1).max(12) }).strict(),
+		z.object({ type: z.literal('Stats'), items: z.array(statItem).min(1).max(12) }).strict(),
 		z.object({ type: z.literal('Fields'), items: z.array(pair).min(1).max(40) }).strict(),
 		z
 			.object({ type: z.literal('Table'), rows: value, columns: z.array(pair).min(1).max(12) })

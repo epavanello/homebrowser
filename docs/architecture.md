@@ -147,7 +147,7 @@ and deletes them under _Plugins_ on the relay.
 - **The API is Playwright's**, a subset: `page.goto`, `getByRole(…).click()`, `fill`,
   `innerText`, `allInnerTexts`, `page.waitForResponse('**/api/*').json()`, … Agents already know
   it, and the runner type-checks scripts against its declarations (`relay/src/lib/server/plugins/
-  page-lib.ts`) before running them, so mistakes come back as type errors with line numbers.
+page-lib.ts`) before running them, so mistakes come back as type errors with line numbers.
 - **The code runs next to the relay, not in the daemon.** The `runner` service (Toolkien's runner
   image, pinned in `compose.relay.yml`) type-checks each script and runs it in a fresh `deno run`
   with no permission: no network, files or environment. The script's `page` is a small library
@@ -186,7 +186,10 @@ and deletes them under _Plugins_ on the relay.
   Link) bound to fields of the result by paths (`$.author.name`, `@{$.handle}`,
   `$.media[*].url`). `plugin_run` links a second MCP App (`ui://homebrowser/plugin-view.html`,
   built from `src/view/`) and returns `{ view, data }` as `structuredContent`; the panel draws
-  it with the app's components and theme. A plugin without a view gets a short notice there.
+  it with the app's components and theme: cards that lift on hover, text clamped at six lines
+  with "Show more" and shortened links, images never cropped (one at its own width, several in
+  a carousel with arrows, dots and a counter), stats as pills with optional icons. A plugin
+  without a view gets a short notice there.
   The view is data, not code: no plugin author runs anything in the owner's chat. It is checked
   strictly when saved (`#lib/plugin-view/spec.ts`): only known blocks and fields, and every path
   must exist in the output schema with a type the block can show; otherwise `plugin_save` fails

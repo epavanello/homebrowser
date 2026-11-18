@@ -52,7 +52,7 @@ const feed = {
 			},
 			{ type: 'Text', value: '$.text' },
 			{ type: 'Images', src: '$.media[*].url' },
-			{ type: 'Stats', items: [{ label: 'Likes', value: '$.metrics.likes' }] }
+			{ type: 'Stats', items: [{ label: 'Likes', value: '$.metrics.likes', icon: 'heart' }] }
 		]
 	}
 };
@@ -60,6 +60,15 @@ const feed = {
 describe('plugin views', () => {
 	test('a view aligned with the output schema passes', () => {
 		expect(checkView(feed, output)).toMatchObject({ ok: true });
+	});
+
+	test('stat icons come from a fixed set', () => {
+		const result = checkView(
+			{ type: 'Stats', items: [{ label: 'Likes', value: '$.title', icon: 'rocket' }] },
+			output
+		);
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.problems[0]).toMatch(/^view\.items\[0\]\.icon: /);
 	});
 
 	test('no output schema, no view', () => {

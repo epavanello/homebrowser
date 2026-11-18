@@ -241,6 +241,14 @@ export default async function run(page: Page, input: Input) {
 	await page.goto(`https://x.com/i/lists/${listId}`);
 	if (loggedOut()) throw new Error(NOT_LOGGED_IN);
 	await readTimeline(['ListLatestTweetsTimeline'], ingest, () => posts.length >= N, 15);
+	if (!info?.name) {
+		// Name, owner and counts come in their own response
+		try {
+			const r = await page.waitForResponse(gql('ListByRestId'), { timeout: 3000 });
+			const l = (await r.json())?.data?.list;
+			if (l?.id_str) info = listOf(l);
+		} catch {}
+	}
 	return {
 		list: info ?? { id: listId, url: `https://x.com/i/lists/${listId}` },
 		lists: [],

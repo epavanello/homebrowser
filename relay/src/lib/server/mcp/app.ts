@@ -6,11 +6,17 @@
  */
 import { ORIGIN } from '$app/env/private';
 import type { McpServer } from '@modelcontextprotocol/server';
+import { createHash } from 'node:crypto';
 import html from './app.generated.html?raw';
 import viewHtml from './view.generated.html?raw';
 
-export const LIVE_APP_URI = 'ui://homebrowser/live.html';
-export const PLUGIN_VIEW_URI = 'ui://homebrowser/plugin-view.html';
+/**
+ * Hosts cache `ui://` resources by URI: each build gets its own URI (a hash of the HTML), so a
+ * client that reconnects after a deploy loads the new panel instead of a stale one.
+ */
+const version = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 12);
+export const LIVE_APP_URI = `ui://homebrowser/live-${version(html)}.html`;
+export const PLUGIN_VIEW_URI = `ui://homebrowser/plugin-view-${version(viewHtml)}.html`;
 export const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
 function appMeta() {

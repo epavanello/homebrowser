@@ -74,7 +74,8 @@ const fixtureServer = createServer((request, response) => {
 			Number(new URL(request.url ?? '/', 'http://x').searchParams.get('page')) || 1;
 		const items = [1, 2, 3].map((n) => ({
 			id: `${pageNumber}-${n}`,
-			text: `Post ${(pageNumber - 1) * 3 + n}`
+			text: `Post ${(pageNumber - 1) * 3 + n}`,
+			quoted: n === 2 ? { text: `Quoted by post ${(pageNumber - 1) * 3 + n}` } : null
 		}));
 		response.writeHead(200, { 'Content-Type': 'application/json' });
 		return response.end(JSON.stringify({ page: pageNumber, items }));
@@ -314,10 +315,11 @@ assert(
 );
 const live = tools.tools.find((tool: { name: string }) => tool.name === 'browser_live');
 assert(
-	live?._meta?.ui?.resourceUri === 'ui://homebrowser/live.html',
+	/^ui:\/\/homebrowser\/live-[0-9a-f]{12}\.html$/.test(live?._meta?.ui?.resourceUri ?? ''),
 	'live tool links the MCP App'
 );
-const resource2 = await rpc('resources/read', { uri: 'ui://homebrowser/live.html' });
+const LIVE_URI: string = live._meta.ui.resourceUri;
+const resource2 = await rpc('resources/read', { uri: LIVE_URI });
 assert(resource2.contents[0].mimeType === 'text/html;profile=mcp-app', 'MCP App resource served');
 step(`MCP App resource: ${Math.round(resource2.contents[0].text.length / 1024)} KB`);
 
@@ -386,7 +388,7 @@ async function panelFlows(hostUrl: string) {
 		return route.fulfill({ response, headers: { ...response.headers(), ...cors } });
 	});
 	await hostPage.goto(
-		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=browser_live`
+		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=browser_live&resource=${encodeURIComponent(LIVE_URI)}`
 	);
 	await hostPage.waitForFunction(
 		() => (window as unknown as { hostReady?: boolean }).hostReady === true
@@ -630,7 +632,16 @@ async function pluginFlows(origin: string) {
 					type: 'array',
 					items: {
 						type: 'object',
-						properties: { id: { type: 'string' }, text: { type: 'string' } }
+						properties: {
+							id: { type: 'string' },
+							text: { type: 'string' },
+							quoted: {
+								anyOf: [
+									{ type: 'object', properties: { text: { type: 'string' } } },
+									{ type: 'null' }
+								]
+							}
+						}
 					}
 				},
 				texts: { type: 'array', items: { type: 'string' } },
@@ -666,6 +677,15 @@ async function pluginFlows(origin: string) {
 						type: 'Card',
 						children: [
 							{ type: 'Text', value: '$.text', tone: 'strong' },
+							{
+								type: 'With',
+								value: '$.quoted',
+								child: {
+									type: 'Card',
+									variant: 'inset',
+									children: [{ type: 'Text', value: '$.text' }]
+								}
+							},
 							{ type: 'Badge', value: 'id {$.id}' }
 						]
 					}
@@ -703,8 +723,9 @@ async function pluginFlows(origin: string) {
 		_meta?: { ui?: { resourceUri?: string } };
 	}[];
 	assert(
-		toolList.find((tool) => tool.name === 'plugin_run')?._meta?.ui?.resourceUri ===
-			'ui://homebrowser/plugin-view.html',
+		/^ui:\/\/homebrowser\/plugin-view-[0-9a-f]{12}\.html$/.test(
+			toolList.find((tool) => tool.name === 'plugin_run')?._meta?.ui?.resourceUri ?? ''
+		),
 		'plugin_run links the plugin view panel'
 	);
 	step('plugin_save → plugin_search → plugin_describe → plugin_run (input validated, defaults)');
@@ -763,6 +784,9 @@ async function pluginFlows(origin: string) {
 
 /** The plugin result panel (MCP App) in the test host: the view drawn from the real result */
 async function pluginViewFlows(hostUrl: string) {
+	const VIEW_URI: string = (
+		(await rpc('tools/list')).tools as { name: string; _meta: { ui: { resourceUri: string } } }[]
+	).find((tool) => tool.name === 'plugin_run')!._meta.ui.resourceUri;
 	const hostPage = await context.newPage();
 	hostPage.setDefaultTimeout(90_000);
 	await hostPage.route(`${RELAY}/mcp`, async (route) => {
@@ -779,11 +803,15 @@ async function pluginViewFlows(hostUrl: string) {
 	});
 	const args = encodeURIComponent(JSON.stringify({ name: 'fixture.feed', input: { count: 3 } }));
 	await hostPage.goto(
-		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=plugin_run&resource=${encodeURIComponent('ui://homebrowser/plugin-view.html')}&args=${args}`
+		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=plugin_run&resource=${encodeURIComponent(VIEW_URI)}&args=${args}`
 	);
 	const panel = hostPage.frameLocator('#app');
 	await panel.getByText('Post 3').waitFor();
-	assert((await panel.locator('article').count()) === 3, 'one card per post');
+	await panel.getByText('Quoted by post 2').waitFor();
+	assert(
+		(await panel.locator('article').count()) === 4,
+		'one card per post, plus one inset card for the only quoted post'
+	);
 	await panel.getByText('Latest posts of the fixture feed').first().waitFor();
 	if (SHOTS) await hostPage.screenshot({ path: `${SHOTS}/plugin-view.png`, fullPage: true });
 	step('plugin view panel: the result drawn as cards in the chat (MCP App)');

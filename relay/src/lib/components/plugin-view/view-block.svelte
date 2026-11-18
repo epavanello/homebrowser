@@ -215,4 +215,9 @@
 			>{text(block.label) || href}</a
 		>
 	{/if}
+{:else}
+	<!-- A block from a newer view than this panel knows: say so instead of hiding it -->
+	<p class="text-xs text-muted-foreground">
+		[{(block as { type: string }).type}: not supported by this panel, reload the connector]
+	</p>
 {/if}

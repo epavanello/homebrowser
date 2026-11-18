@@ -239,6 +239,10 @@ async function login(): Promise<void> {
 			'--no-first-run',
 			'--no-default-browser-check',
 			'--password-store=basic',
+			// Playwright launches the daemon's Chrome with a mock keychain: cookies are encrypted
+			// with its key. The real Keychain's key could not read them (and would re-encrypt them
+			// unreadable for the daemon): the same flag here keeps one key for both
+			...(isMac ? ['--use-mock-keychain'] : []),
 			`--lang=${config.locale}`,
 			...(config.homeUrl === 'about:blank' ? [] : [config.homeUrl])
 		],

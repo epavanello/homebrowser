@@ -180,3 +180,27 @@ describe('plugin views', () => {
 		});
 	});
 });
+
+describe('nested values (With)', () => {
+	const schema = {
+		type: 'object',
+		properties: {
+			text: { type: 'string' },
+			quoted: { anyOf: [{ $ref: '#/$defs/Post' }, { type: 'null' }] },
+			count: { type: 'integer' }
+		},
+		$defs: { Post: { type: 'object', properties: { text: { type: 'string' } } } }
+	};
+	test('With scopes a child to an optional object', () => {
+		const view = {
+			type: 'With',
+			value: '$.quoted',
+			child: { type: 'Card', variant: 'inset', children: [{ type: 'Text', value: '$.text' }] }
+		};
+		expect(checkView(view, schema)).toMatchObject({ ok: true });
+		expect(checkView({ ...view, value: '$.count' }, schema)).toEqual({
+			ok: false,
+			problems: ['view.value: $.count is number in the output schema, not an object.']
+		});
+	});
+});

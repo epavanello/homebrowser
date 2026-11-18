@@ -221,7 +221,9 @@
 
 		<Disclosure
 			title="Versions"
-			description="{plugin.versions.length} saved{plugin.activeVersion ? `, v${plugin.activeVersion} active` : ''}"
+			description="{plugin.versions.length} saved{plugin.activeVersion
+				? `, v${plugin.activeVersion} active`
+				: ''}"
 		>
 			<ItemList
 				variant="inset"

@@ -8,14 +8,15 @@
 			list: 'flex min-w-0 flex-col gap-3',
 			empty: 'text-sm text-muted-foreground',
 			card: 'flex min-w-0 flex-col gap-2.5 rounded-lg border bg-card p-3 text-card-foreground',
+			inset: 'flex min-w-0 flex-col gap-2 rounded-md border bg-muted/40 p-2.5 text-card-foreground',
 			header: 'flex min-w-0 items-center gap-2.5',
 			avatar: 'size-9 shrink-0 rounded-full bg-muted object-cover',
 			headerText: 'flex min-w-0 flex-1 flex-col',
 			title: 'truncate text-sm font-semibold',
 			subtitle: 'truncate text-xs text-muted-foreground',
 			time: 'shrink-0 text-xs text-muted-foreground',
-			images: 'grid gap-1.5 overflow-hidden rounded-md',
-			image: 'max-h-80 w-full rounded-md bg-muted object-cover',
+			strip:
+				'-mx-0.5 flex snap-x snap-mandatory gap-1.5 overflow-x-auto px-0.5 pb-1 [scrollbar-width:thin]',
 			stats: 'flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground',
 			statValue: 'font-medium text-foreground tabular-nums',
 			fields: 'grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm',
@@ -37,7 +38,22 @@
 		defaultVariants: { tone: 'default' }
 	});
 
-	export { textVariants };
+	/** One image: its height capped, its width following; several: a strip that scrolls sideways */
+	const imageVariants = tv({
+		base: 'block shrink-0 snap-start rounded-md border bg-muted object-cover',
+		variants: {
+			size: { sm: 'max-h-32', md: 'max-h-60', lg: 'max-h-96' },
+			many: { true: 'aspect-[4/3] w-auto', false: 'w-auto max-w-full' }
+		},
+		compoundVariants: [
+			{ many: true, size: 'sm', class: 'h-32' },
+			{ many: true, size: 'md', class: 'h-48' },
+			{ many: true, size: 'lg', class: 'h-72' }
+		],
+		defaultVariants: { size: 'md', many: false }
+	});
+
+	export { imageVariants, textVariants };
 </script>
 
 <script lang="ts">
@@ -109,8 +125,13 @@
 			{/each}
 		</div>
 	{/if}
+{:else if block.type === 'With'}
+	{@const inner = readPath(data, block.value)}
+	{#if inner !== null && inner !== undefined && typeof inner === 'object'}
+		<Self block={block.child} data={inner} {images} {openLink} />
+	{/if}
 {:else if block.type === 'Card'}
-	<article class={styles.card()}>
+	<article class={block.variant === 'inset' ? styles.inset() : styles.card()}>
 		{#each block.children as child, index (index)}
 			<Self block={child} {data} {images} {openLink} />
 		{/each}
@@ -136,14 +157,18 @@
 	{@const shown = text(block.value)}
 	{#if shown}<p class={textVariants({ tone: block.tone })}>{shown}</p>{/if}
 {:else if block.type === 'Images'}
-	{@const urls = imageList(block.src).slice(0, 4)}
-	{#if urls.length}
-		<div
-			class={styles.images()}
-			style:grid-template-columns="repeat({Math.min(urls.length, 2)}, 1fr)"
-		>
+	{@const urls = imageList(block.src).slice(0, 20)}
+	{#if urls.length === 1}
+		<img class={imageVariants({ size: block.size })} src={images[urls[0]!]} alt="" loading="lazy" />
+	{:else if urls.length > 1}
+		<div class={styles.strip()} role="group" aria-label="{urls.length} images">
 			{#each urls as url (url)}
-				<img class={styles.image()} src={images[url]} alt="" loading="lazy" />
+				<img
+					class={imageVariants({ size: block.size, many: true })}
+					src={images[url]}
+					alt=""
+					loading="lazy"
+				/>
 			{/each}
 		</div>
 	{/if}

@@ -21,6 +21,7 @@ export const BLOCK_TYPES = [
 	'Stack',
 	'List',
 	'Card',
+	'With',
 	'Header',
 	'Text',
 	'Images',
@@ -38,7 +39,9 @@ const pair = z.object({ label, value }).strict();
 export type Block =
 	| { type: 'Stack'; direction?: 'column' | 'row'; children: Block[] }
 	| { type: 'List'; items: string; item: Block; empty?: string }
-	| { type: 'Card'; children: Block[] }
+	| { type: 'Card'; variant?: 'default' | 'inset'; children: Block[] }
+	/** `child` with `$` = `value`, shown only when `value` is present (a quoted post) */
+	| { type: 'With'; value: string; child: Block }
 	| {
 			type: 'Header';
 			title: string;
@@ -48,7 +51,7 @@ export type Block =
 			link?: string;
 	  }
 	| { type: 'Text'; value: string; tone?: 'default' | 'muted' | 'strong' }
-	| { type: 'Images'; src: string }
+	| { type: 'Images'; src: string; size?: 'sm' | 'md' | 'lg' }
 	| { type: 'Stats'; items: { label: string; value: string }[] }
 	| { type: 'Fields'; items: { label: string; value: string }[] }
 	| { type: 'Table'; rows: string; columns: { label: string; value: string }[] }
@@ -72,7 +75,14 @@ export const blockSchema: z.ZodType<Block> = z.lazy(() =>
 				empty: z.string().max(200).optional()
 			})
 			.strict(),
-		z.object({ type: z.literal('Card'), children: z.array(blockSchema).min(1).max(30) }).strict(),
+		z
+			.object({
+				type: z.literal('Card'),
+				variant: z.enum(['default', 'inset']).optional(),
+				children: z.array(blockSchema).min(1).max(30)
+			})
+			.strict(),
+		z.object({ type: z.literal('With'), value, child: blockSchema }).strict(),
 		z
 			.object({
 				type: z.literal('Header'),
@@ -90,7 +100,13 @@ export const blockSchema: z.ZodType<Block> = z.lazy(() =>
 				tone: z.enum(['default', 'muted', 'strong']).optional()
 			})
 			.strict(),
-		z.object({ type: z.literal('Images'), src: value }).strict(),
+		z
+			.object({
+				type: z.literal('Images'),
+				src: value,
+				size: z.enum(['sm', 'md', 'lg']).optional()
+			})
+			.strict(),
 		z.object({ type: z.literal('Stats'), items: z.array(pair).min(1).max(12) }).strict(),
 		z.object({ type: z.literal('Fields'), items: z.array(pair).min(1).max(40) }).strict(),
 		z
@@ -384,6 +400,22 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 				if (items) visit(block.item, items, `${where}.item`, depth + 1);
 				return;
 			}
+			case 'With': {
+				if (!block.value.startsWith('$')) {
+					problems.push(
+						`${where}.value: "${block.value}" must be a path to an object, e.g. $.quoted.`
+					);
+					return;
+				}
+				const found = resolve(scope, block.value, root);
+				if (typeof found === 'string') problems.push(`${where}.value: ${found}`);
+				else if (found.kind !== 'object' || found.many || !found.schema) {
+					problems.push(
+						`${where}.value: ${block.value} is ${describe(found.kind)} in the output schema, not an object.`
+					);
+				} else visit(block.child, found.schema, `${where}.child`, depth + 1);
+				return;
+			}
 			case 'Table': {
 				const rows = list(scope, block.rows, `${where}.rows`);
 				if (rows)
@@ -470,6 +502,11 @@ export function viewImages(view: Block, data: unknown): string[] {
 			case 'List': {
 				const items = readPath(scope, block.items);
 				if (Array.isArray(items)) for (const item of items.slice(0, 200)) visit(block.item, item);
+				return;
+			}
+			case 'With': {
+				const inner = readPath(scope, block.value);
+				if (inner !== null && inner !== undefined) visit(block.child, inner);
 				return;
 			}
 			case 'Header':

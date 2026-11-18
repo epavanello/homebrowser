@@ -18,8 +18,9 @@
 			label: 'text-xs font-medium text-muted-foreground',
 			raw: 'mono max-h-48 overflow-auto rounded border bg-muted/40 p-2 text-xs',
 			toggle: 'flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden',
-			chevron: 'size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90',
-			count: 'text-xs text-muted-foreground'
+			chevron:
+				'size-3.5 shrink-0 text-muted-foreground transition-transform [details[open]>summary>&]:rotate-90',
+			count: 'text-xs whitespace-nowrap text-muted-foreground before:mr-1 before:content-["·"]'
 		},
 		variants: {
 			/** Required fields read as plain text; optional ones are quieter */
@@ -150,6 +151,6 @@
 		<p class={styles.meta()}>No fields.</p>
 	{/if}
 	<Disclosure title="Raw JSON">
-		<CodeBlock code={rawJson} html={rawHtml} {label} size="auto" />
+		<CodeBlock code={rawJson} html={rawHtml} {label} />
 	</Disclosure>
 </div>

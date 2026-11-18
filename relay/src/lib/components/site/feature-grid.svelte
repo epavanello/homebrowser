@@ -3,7 +3,7 @@
 
 	export const featureGridVariants = tv({
 		base: 'grid gap-px overflow-hidden rounded-lg border bg-border shadow-plate sm:grid-cols-2',
-		variants: { columns: { 2: '', 3: 'lg:grid-cols-3' } },
+		variants: { columns: { 2: '', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' } },
 		defaultVariants: { columns: 3 }
 	});
 </script>

@@ -1,15 +1,20 @@
 import Bot from '@lucide/svelte/icons/bot';
+import Box from '@lucide/svelte/icons/box';
 import Boxes from '@lucide/svelte/icons/boxes';
+import Eye from '@lucide/svelte/icons/eye';
 import Fingerprint from '@lucide/svelte/icons/fingerprint';
 import Globe from '@lucide/svelte/icons/globe';
 import KeyRound from '@lucide/svelte/icons/key-round';
 import Laptop from '@lucide/svelte/icons/laptop';
 import MessageSquare from '@lucide/svelte/icons/message-square';
 import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
+import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
+import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Unplug from '@lucide/svelte/icons/unplug';
-import { brand } from '#lib/brand.ts';
+import { brand, repo } from '#lib/brand.ts';
 import type { Feature, Question, SiteLink, Step } from '#lib/components/site/index.ts';
+import type { PluginCategory } from '#lib/plugins/manifest.ts';
 
 /**
  * The landing's copy, in one place: the page composes it, `llms.txt` and the JSON-LD reuse it.
@@ -17,12 +22,17 @@ import type { Feature, Question, SiteLink, Step } from '#lib/components/site/ind
 
 export const LICENSE = 'AGPL-3.0';
 
+/** The site's navigation: sections of the landing (from any page) and the plugin directory */
 export const links: SiteLink[] = [
-	{ label: 'How it works', href: '#how' },
-	{ label: 'Security', href: '#security' },
-	{ label: 'Connect', href: '#connect' },
-	{ label: 'FAQ', href: '#faq' }
+	{ label: 'How it works', href: '/#how' },
+	{ label: 'Plugins', href: '/directory' },
+	{ label: 'Security', href: '/#security' },
+	{ label: 'Connect', href: '/#connect' },
+	{ label: 'FAQ', href: '/#faq' }
 ];
+
+/** Where "Get Homebrowser" leads: how to run a relay and a daemon */
+export const GET_STARTED = '/#how';
 
 export const hero = {
 	eyebrow: 'Self-hosted · MCP',
@@ -116,6 +126,80 @@ export const security: Feature[] = [
 	}
 ];
 
+/** The community plugins: the landing's section and the public directory (`/directory`) */
+export const plugins = {
+	eyebrow: 'Community plugins',
+	title: 'Plugins your agent can use on day one',
+	description:
+		'A plugin does a whole task on a site in one call and shows the result as cards, right in the chat. Every relay ships the community ones, enabled: install Homebrowser and just ask.',
+	directory: {
+		eyebrow: 'Plugin directory',
+		title: 'Community plugins, ready when you install',
+		description:
+			'Read a feed, search, pull a list: each plugin does the whole task on a site in one call and shows the result as cards in the chat. Every Homebrowser relay ships them, and your agent finds them on its own.',
+		seoTitle: 'Community plugins for your AI agent',
+		seoDescription:
+			'Plugins that let Claude and any MCP client read feeds, search and pull lists from real sites in one call, with results drawn as cards in the chat. Open source, sandboxed, ready on every Homebrowser relay.'
+	},
+	/** How plugins stay safe: the directory's strip */
+	safety: [
+		{
+			icon: Box,
+			title: 'Runs in a sandbox',
+			description:
+				'The script has no network, files or environment. Its only tool is the page, and every call goes to the daemon on your machine.'
+		},
+		{
+			icon: ShieldAlert,
+			title: 'The guard still asks',
+			description:
+				'Paying, buying, booking, sending or deleting pauses the run until you approve, exactly as for the agent’s own clicks.'
+		},
+		{
+			icon: Eye,
+			title: 'Read-only by default',
+			description:
+				'Community plugins read. One that acts says so, and each declares its sites: nothing else is reachable.'
+		},
+		{
+			icon: PanelsTopLeft,
+			title: 'Cards are data, not code',
+			description:
+				'Views are checked blocks, never scripts. Images load from your relay only: the panel contacts no third party.'
+		}
+	] satisfies Feature[],
+	publish: {
+		title: 'Publish your plugin',
+		description:
+			'Your agent already writes plugins on your relay. Copy one into plugins/, add an invented example, open a pull request: every Homebrowser relay gets it.',
+		steps: [
+			'Make it work on your relay',
+			'Copy it into plugins/ with an example',
+			'Open a pull request'
+		],
+		guide: repo.pluginGuide,
+		folder: repo.plugins
+	},
+	install: {
+		title: 'Run it in your own browser',
+		description:
+			'Deploy your relay, start a daemon on your computer and connect your agent. This plugin is already there, enabled, with your logins.'
+	}
+};
+
+/** Readable names of the categories (`#lib/plugins/manifest.ts`) */
+export const categoryLabels: Record<PluginCategory, string> = {
+	social: 'Social',
+	news: 'News',
+	shopping: 'Shopping',
+	travel: 'Travel',
+	work: 'Work',
+	developer: 'Developer',
+	media: 'Media',
+	finance: 'Finance',
+	other: 'Other'
+};
+
 export const connect = {
 	mcpUrl: 'https://relay.example.com/mcp',
 	claudeCode: 'claude mcp add --transport http homebrowser https://relay.example.com/mcp',
@@ -190,4 +274,80 @@ export const jsonLd = (origin: string): Record<string, unknown>[] => [
 			acceptedAnswer: { '@type': 'Answer', text: item.answer }
 		}))
 	}
+];
+
+type DirectoryItem = {
+	name: string;
+	title: string;
+	description: string;
+	category: PluginCategory;
+	version: number;
+	author: { name: string; github?: string };
+	hosts: string[];
+};
+
+const pluginLd = (origin: string, plugin: DirectoryItem) => ({
+	'@type': 'SoftwareSourceCode',
+	name: plugin.name,
+	headline: plugin.title,
+	description: plugin.description,
+	url: `${origin}/directory/${plugin.name}`,
+	codeRepository: repo.plugin(plugin.name),
+	programmingLanguage: 'TypeScript',
+	version: String(plugin.version),
+	genre: categoryLabels[plugin.category],
+	license: `https://spdx.org/licenses/${LICENSE}.html`,
+	author: {
+		'@type': 'Person',
+		name: plugin.author.name,
+		...(plugin.author.github ? { url: repo.profile(plugin.author.github) } : {})
+	},
+	isPartOf: { '@type': 'SoftwareApplication', name: brand.name, url: `${origin}/` }
+});
+
+const breadcrumbs = (origin: string, trail: { name: string; path: string }[]) => ({
+	'@context': 'https://schema.org',
+	'@type': 'BreadcrumbList',
+	itemListElement: [{ name: brand.name, path: '/' }, ...trail].map((item, index) => ({
+		'@type': 'ListItem',
+		position: index + 1,
+		name: item.name,
+		item: `${origin}${item.path}`
+	}))
+});
+
+/** Structured data of the directory: a collection of source code, and where it sits */
+export const directoryJsonLd = (
+	origin: string,
+	items: DirectoryItem[]
+): Record<string, unknown>[] => [
+	{
+		'@context': 'https://schema.org',
+		'@type': 'CollectionPage',
+		name: plugins.directory.seoTitle,
+		description: plugins.directory.seoDescription,
+		url: `${origin}/directory`,
+		inLanguage: 'en',
+		isPartOf: { '@type': 'WebSite', name: brand.name, url: `${origin}/` },
+		mainEntity: {
+			'@type': 'ItemList',
+			numberOfItems: items.length,
+			itemListElement: items.map((plugin, index) => ({
+				'@type': 'ListItem',
+				position: index + 1,
+				url: `${origin}/directory/${plugin.name}`,
+				name: plugin.title
+			}))
+		}
+	},
+	breadcrumbs(origin, [{ name: 'Plugins', path: '/directory' }])
+];
+
+/** Structured data of one plugin's page */
+export const pluginJsonLd = (origin: string, plugin: DirectoryItem): Record<string, unknown>[] => [
+	{ '@context': 'https://schema.org', ...pluginLd(origin, plugin) },
+	breadcrumbs(origin, [
+		{ name: 'Plugins', path: '/directory' },
+		{ name: plugin.name, path: `/directory/${plugin.name}` }
+	])
 ];

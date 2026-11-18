@@ -10,7 +10,21 @@
 			lead: 'max-w-2xl text-base text-pretty text-muted-foreground',
 			meta: 'flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [&>*+*]:before:mr-2 [&>*+*]:before:content-["·"]',
 			id: 'mono'
-		}
+		},
+		variants: {
+			/** `site`: the public directory's page, with the display face */
+			size: {
+				app: {},
+				site: {
+					root: 'gap-5',
+					text: 'gap-2',
+					title: 'font-display text-3xl sm:text-4xl',
+					lead: 'text-lg',
+					meta: 'text-sm'
+				}
+			}
+		},
+		defaultVariants: { size: 'app' }
 	});
 </script>
 
@@ -28,15 +42,16 @@
 		facts?: string[];
 		/** Next to the name: a status badge */
 		badges?: Snippet;
+		size?: 'app' | 'site';
 	};
 
-	let { name, title, accent, facts = [], badges }: Props = $props();
+	let { name, title, accent, facts = [], badges, size }: Props = $props();
 
-	const styles = pluginHeroVariants();
+	const styles = $derived(pluginHeroVariants({ size }));
 </script>
 
 <div class={styles.root()} data-slot="plugin-hero">
-	<PluginTile {name} {accent} size="lg" />
+	<PluginTile {name} {accent} size={size === 'site' ? 'xl' : 'lg'} />
 	<div class={styles.text()}>
 		<div class={styles.titleRow()}>
 			<h1 class={styles.title()}>{humanize(name)}</h1>

@@ -125,6 +125,26 @@
 		return () => observer.disconnect();
 	};
 
+	/**
+	 * Marks a picture loaded (or failed), also when it finished before hydration: server-rendered
+	 * pages load images early, and an inline `onload` replay would be blocked by the CSP.
+	 */
+	const watchLoad = (url: string) => (node: HTMLImageElement) => {
+		const settle = () => {
+			if (node.naturalWidth > 0) {
+				loaded.add(url);
+				update();
+			} else failed.add(url);
+		};
+		if (node.complete && node.src) settle();
+		node.addEventListener('load', settle);
+		node.addEventListener('error', settle);
+		return () => {
+			node.removeEventListener('load', settle);
+			node.removeEventListener('error', settle);
+		};
+	};
+
 	const open = (event: MouseEvent, url: string) => {
 		event.preventDefault();
 		if (/^https?:\/\//i.test(url)) openLink(url);
@@ -148,11 +168,7 @@
 			alt=""
 			loading="lazy"
 			decoding="async"
-			onload={() => {
-				loaded.add(url);
-				update();
-			}}
-			onerror={() => failed.add(url)}
+			{@attach watchLoad(url)}
 		/>
 		{#if entry.video}
 			<span class={parts.play()}>

@@ -14,9 +14,16 @@
 				'bg-[radial-gradient(var(--color-border)_1px,transparent_1px)] [background-size:16px_16px]'
 			],
 			panel: 'mx-auto max-w-xl rounded-xl border bg-background shadow-lg shadow-foreground/5',
-			caption: 'border-t bg-card/60 px-4 py-2 text-xs text-muted-foreground'
+			caption: 'border-t bg-card/60 px-4 py-2 text-xs text-muted-foreground',
+			/** The owner's message that led to the run, as in a conversation */
+			ask: 'mx-auto mb-3 flex max-w-xl justify-end',
+			bubble:
+				'max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm text-pretty text-primary-foreground shadow-sm',
+			ran: 'mx-auto mb-2 flex max-w-xl items-center gap-1.5 px-1 text-xs text-muted-foreground'
 		},
 		variants: {
+			/** `compact` caps the stage's height (the landing); the rest scrolls inside */
+			size: { default: {}, compact: { stage: 'max-h-[36rem]' } },
 			sample: {
 				true: { kind: 'bg-muted text-muted-foreground ring-border' },
 				false: { kind: 'bg-primary/10 text-primary ring-primary/20' }
@@ -26,6 +33,7 @@
 </script>
 
 <script lang="ts">
+	import Plug from '@lucide/svelte/icons/plug';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import PluginView from '#lib/components/plugin-view/plugin-view.svelte';
 	import type { Block, ViewPayload } from '#lib/plugin-view/spec.ts';
@@ -43,11 +51,24 @@
 		images: Record<string, string>;
 		/** Placeholder data generated from the schema, not a real example */
 		sample?: boolean;
+		/** What the owner asked: drawn as their message above the result */
+		prompt?: string;
+		size?: 'default' | 'compact';
 	};
 
-	let { name, title, versionLabel, view, data, images, sample = false }: Props = $props();
+	let {
+		name,
+		title,
+		versionLabel,
+		view,
+		data,
+		images,
+		sample = false,
+		prompt,
+		size
+	}: Props = $props();
 
-	const styles = $derived(pluginPreviewVariants({ sample }));
+	const styles = $derived(pluginPreviewVariants({ sample, size }));
 	const payload = $derived<ViewPayload>({
 		plugin: { name, version: versionLabel, title },
 		status: 'completed',
@@ -67,6 +88,13 @@
 		</span>
 	</div>
 	<div class={styles.stage()}>
+		{#if prompt}
+			<div class={styles.ask()}><p class={styles.bubble()}>{prompt}</p></div>
+			<p class={styles.ran()}>
+				<Plug class="size-3.5" aria-hidden="true" />Your agent ran
+				<span class="mono text-foreground/80">{name}</span>
+			</p>
+		{/if}
 		<div class={styles.panel()}><PluginView {payload} {openLink} /></div>
 	</div>
 	<figcaption class={styles.caption()}>

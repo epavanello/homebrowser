@@ -27,7 +27,8 @@
 	type Props = {
 		id?: string;
 		eyebrow?: string;
-		title: string;
+		/** Without a title the band has no heading block (the page's own header says it) */
+		title?: string;
 		description?: string;
 		tone?: SiteSectionTone;
 		children: Snippet;
@@ -39,13 +40,20 @@
 	const headingId = $props.id();
 </script>
 
-<section {id} class={styles.root()} aria-labelledby={headingId} data-slot="site-section">
+<section
+	{id}
+	class={styles.root()}
+	aria-labelledby={title ? headingId : undefined}
+	data-slot="site-section"
+>
 	<div class={styles.inner()}>
-		<header class={styles.header()}>
-			{#if eyebrow}<p class={styles.eyebrow()}>{eyebrow}</p>{/if}
-			<h2 id={headingId} class={styles.title()}>{title}</h2>
-			{#if description}<p class={styles.description()}>{description}</p>{/if}
-		</header>
+		{#if title}
+			<header class={styles.header()}>
+				{#if eyebrow}<p class={styles.eyebrow()}>{eyebrow}</p>{/if}
+				<h2 id={headingId} class={styles.title()}>{title}</h2>
+				{#if description}<p class={styles.description()}>{description}</p>{/if}
+			</header>
+		{/if}
 		{@render children()}
 	</div>
 </section>

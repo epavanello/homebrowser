@@ -19,8 +19,29 @@
 				'mt-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground',
 			meta: 'inline-flex min-w-0 items-center gap-1',
 			metaIcon: 'size-3.5 shrink-0 opacity-70',
-			source: 'font-medium text-foreground/80'
-		}
+			source: 'font-medium text-foreground/80',
+			category:
+				'shrink-0 rounded-full border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground'
+		},
+		variants: {
+			/**
+			 * `site`: inside a public directory card (`#lib/components/site`): no frame of its own,
+			 * and the link covers the whole card (its preview included) through `::after`
+			 */
+			look: {
+				app: {},
+				site: {
+					root: [
+						'static gap-3 rounded-none border-0 bg-transparent p-5 shadow-none',
+						'hover:translate-y-0 hover:border-transparent hover:shadow-none',
+						'after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:content-[""]',
+						'focus-visible:ring-0 focus-visible:after:ring-3 focus-visible:after:ring-ring/50'
+					],
+					summary: 'line-clamp-2'
+				}
+			}
+		},
+		defaultVariants: { look: 'app' }
 	});
 </script>
 
@@ -49,12 +70,27 @@
 		state?: string;
 		hasView?: boolean;
 		runCount?: number;
+		/** Readable category, as a pill in the corner */
+		category?: string;
+		look?: 'app' | 'site';
 	};
 
-	let { name, title, hosts, href, accent, source, author, state, hasView, runCount }: Props =
-		$props();
+	let {
+		name,
+		title,
+		hosts,
+		href,
+		accent,
+		source,
+		author,
+		state,
+		hasView,
+		runCount,
+		category,
+		look
+	}: Props = $props();
 
-	const styles = pluginCardVariants();
+	const styles = $derived(pluginCardVariants({ look }));
 	const sourceLabel = $derived(
 		source === 'community'
 			? `Community${author ? ` · ${author}` : ''}`
@@ -62,7 +98,9 @@
 				? 'Your fork'
 				: source === 'own'
 					? 'Yours'
-					: null
+					: author
+						? `by ${author}`
+						: null
 	);
 </script>
 
@@ -73,7 +111,8 @@
 			<span class={styles.title()}>{humanize(name)}</span>
 			<span class={styles.id()}>{name}</span>
 		</div>
-		{#if state && state !== 'active'}<StatusBadge status={state} />{/if}
+		{#if state && state !== 'active'}<StatusBadge status={state} />
+		{:else if category}<span class={styles.category()}>{category}</span>{/if}
 	</div>
 	<p class={styles.summary()}>{title}</p>
 	<div class={styles.footer()}>

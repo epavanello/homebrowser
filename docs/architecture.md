@@ -183,7 +183,10 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   mistakes as you type; a test runs every plugin through the same checks as `plugin_save` (schemas,
   view, example, script types). A version saved under a community plugin's name is a **fork**,
   stored in the owner's database: the community version keeps running until the owner activates
-  the fork, and deleting the fork brings it back. Community scripts are modules
+  the fork, and deleting the fork brings it back. The relay also lists them publicly, without
+  sign-in, at `/directory` (`#lib/server/plugins/directory.ts`: repository content only, never the
+  database), each with its example drawn by its view, its code and its schemas; these pages are
+  indexable and in the sitemap and `llms.txt`. Community scripts are modules
   (`export default async function run(page, input)`, typed against `plugins/sdk.d.ts`); agents'
   scripts are function bodies. Both run the same way.
 - **Examples.** A plugin may carry an invented `example` (`{ input?, output }`, checked against

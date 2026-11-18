@@ -4,15 +4,17 @@
 	export const pluginTileVariants = tv({
 		base: [
 			'relative grid shrink-0 place-items-center overflow-hidden font-semibold text-white select-none',
-			'bg-linear-to-br from-(--tile-from) to-(--tile-to) shadow-sm ring-1 ring-black/5 ring-inset',
+			'bg-linear-to-br from-(--tile-from) to-(--tile-to) shadow-sm ring-1 ring-black/5 ring-inset dark:ring-white/15',
 			// a soft highlight, so flat brand colors still read as a tile
 			'after:absolute after:inset-0 after:bg-linear-to-b after:from-white/20 after:to-transparent'
 		],
 		variants: {
 			size: {
+				xs: 'size-5 rounded-md text-[10px]',
 				sm: 'size-9 rounded-lg text-sm',
 				md: 'size-11 rounded-xl text-base',
-				lg: 'size-16 rounded-2xl text-2xl'
+				lg: 'size-16 rounded-2xl text-2xl',
+				xl: 'size-16 rounded-2xl text-2xl sm:size-20 sm:rounded-3xl sm:text-3xl'
 			}
 		},
 		defaultVariants: { size: 'md' }

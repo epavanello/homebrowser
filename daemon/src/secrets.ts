@@ -3,7 +3,10 @@
  * every text field, password fields included, and screenshots show card numbers. So before
  * anything leaves the browser for the model:
  * - the values of sensitive fields (passwords, card data, one-time codes, every field inside a
- *   payment provider's frame) are collected from all frames and redacted from the text;
+ *   payment provider's frame) are collected from all frames and redacted from the text. They
+ *   are found with the browser's locators, which pierce shadow roots like the accessibility
+ *   snapshot does: sites built from web components (Reddit's faceplate-text-input) keep their
+ *   inputs in shadow DOM, where document.querySelectorAll does not look;
  * - screenshots paint over those fields and over payment frames.
  *
  * The live view (the owner's own eyes) is not touched.
@@ -16,6 +19,11 @@ export const REDACTED = '[redacted]';
 /** CSS for the fields whose values are secret (frames of payment hosts: every field) */
 const SENSITIVE_SELECTOR = [
 	'input[type=password]',
+	// A password shown with the site's "eye" button is type=text: still a password
+	'input[autocomplete="current-password"]',
+	'input[autocomplete="new-password"]',
+	'input[name*="password" i]',
+	'input[id*="password" i]',
 	'input[autocomplete^="cc-"]',
 	'input[autocomplete="one-time-code"]',
 	'input[name*="card" i]',
@@ -48,12 +56,9 @@ export async function secretValues(
 		page.frames().map(async (frame) => {
 			const all = frameIsPayment(frame.url(), extraPaymentHosts);
 			const found = await frame
-				.evaluate(
-					({ selector, everyField }) =>
-						[...document.querySelectorAll(everyField ? 'input, textarea' : selector)]
-							.map((field) => (field as HTMLInputElement).value)
-							.filter(Boolean),
-					{ selector: SENSITIVE_SELECTOR, everyField: all }
+				.locator(all ? 'input, textarea' : SENSITIVE_SELECTOR)
+				.evaluateAll((fields) =>
+					fields.map((field) => (field as HTMLInputElement).value).filter(Boolean)
 				)
 				.catch(() => [] as string[]);
 			for (const value of found) if (value.length >= MIN_SECRET_LENGTH) values.add(value);
@@ -62,11 +67,20 @@ export async function secretValues(
 	return [...values];
 }
 
+/**
+ * Removes every secret from the text, as typed and as a snapshot quotes it (a value with quotes,
+ * backslashes or ": " is written as an escaped string, which a plain search would miss).
+ */
 export function redact(text: string, secrets: string[]): string {
+	const forms = new Set<string>();
+	for (const secret of secrets) {
+		forms.add(secret);
+		forms.add(JSON.stringify(secret).slice(1, -1));
+	}
 	let result = text;
 	// Longest first, so a secret containing another one is removed whole
-	for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
-		result = result.split(secret).join(REDACTED);
+	for (const form of [...forms].sort((a, b) => b.length - a.length)) {
+		if (form.length >= MIN_SECRET_LENGTH) result = result.split(form).join(REDACTED);
 	}
 	return result;
 }

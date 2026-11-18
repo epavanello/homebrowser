@@ -13,3 +13,9 @@ test('secrets are removed wherever they appear', () => {
 test('the longest secret wins when one contains another', () => {
 	assert.equal(redact('card 4111111111111111', ['4111', '4111111111111111']), `card ${REDACTED}`);
 });
+
+test('secrets are removed in the escaped form a snapshot quotes them in', () => {
+	const secret = 'pa"ss\\word: x';
+	const snapshot = `- textbox "Password" [ref=e7]: ${JSON.stringify(secret)}`;
+	assert.equal(redact(snapshot, [secret]), `- textbox "Password" [ref=e7]: "${REDACTED}"`);
+});

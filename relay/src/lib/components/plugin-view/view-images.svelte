@@ -11,6 +11,9 @@
 				'group/image relative block w-fit max-w-full shrink-0 cursor-zoom-in overflow-hidden rounded-xl bg-muted ring-1 ring-border/70 transition-[box-shadow,ring-color] duration-300 outline-none hover:shadow-lg hover:ring-foreground/20 focus-visible:ring-3 focus-visible:ring-ring/50',
 			image:
 				'block h-auto w-auto max-w-full object-contain transition-[opacity,filter] duration-500 ease-out group-hover/image:brightness-[1.04]',
+			play: 'pointer-events-none absolute inset-0 grid place-items-center',
+			playButton:
+				'grid size-12 place-items-center rounded-full bg-foreground/60 text-background shadow-lg ring-2 ring-background/70 backdrop-blur transition-transform duration-300 group-hover/image:scale-110',
 			open: 'pointer-events-none absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-background/80 text-foreground opacity-0 shadow-sm ring-1 ring-border/60 backdrop-blur transition-all duration-300 group-hover/image:opacity-100 motion-safe:translate-y-1 motion-safe:group-hover/image:translate-y-0',
 			carousel: 'group/carousel relative min-w-0',
 			track:
@@ -24,6 +27,7 @@
 		variants: {
 			size: { sm: {}, md: {}, lg: {} },
 			many: { true: { frame: 'snap-start' }, false: {} },
+			video: { true: { frame: 'cursor-pointer' }, false: {} },
 			loaded: {
 				true: {},
 				false: { frame: 'motion-safe:animate-pulse', image: 'opacity-0' }
@@ -40,7 +44,7 @@
 			{ many: true, class: { frame: 'max-w-[85%]' } },
 			{ many: true, loaded: false, class: { image: 'h-40 w-48' } }
 		],
-		defaultVariants: { size: 'md', many: false, loaded: false }
+		defaultVariants: { size: 'md', many: false, video: false, loaded: false }
 	});
 
 	const dotVariants = tv({
@@ -58,24 +62,28 @@
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Play from '@lucide/svelte/icons/play';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	/**
-	 * An Images block. `urls` are the plugin's image URLs (a click opens the original), `images`
-	 * maps them to the relay's signed copies, which are what the panel loads.
+	 * An Images block. Each entry is one of the plugin's image URLs (`images` maps it to the
+	 * relay's signed copy, which is what the panel loads), whether it is a video's poster (a play
+	 * button: videos play on the site, through `link`) and what a click opens (default: the image).
 	 */
+	export type MediaEntry = { url: string; video: boolean; link?: string };
+
 	type Props = {
-		urls: string[];
+		entries: MediaEntry[];
 		images: Record<string, string>;
 		size?: 'sm' | 'md' | 'lg';
 		openLink: (url: string) => void;
 	};
 
-	let { urls, images, size, openLink }: Props = $props();
+	let { entries, images, size, openLink }: Props = $props();
 
 	const loaded = new SvelteSet<string>();
 	const failed = new SvelteSet<string>();
-	const shown = $derived(urls.filter((url) => !failed.has(url)));
+	const shown = $derived(entries.filter((entry) => !failed.has(entry.url)));
 	const many = $derived(shown.length > 1);
 	const styles = $derived(viewImagesVariants({ size, many }));
 
@@ -123,13 +131,16 @@
 	};
 </script>
 
-{#snippet picture(url: string, index: number)}
-	{@const parts = viewImagesVariants({ size, many, loaded: loaded.has(url) })}
+{#snippet picture(entry: MediaEntry, index: number)}
+	{@const url = entry.url}
+	{@const target = entry.link || url}
+	{@const parts = viewImagesVariants({ size, many, video: entry.video, loaded: loaded.has(url) })}
+	{@const what = entry.video ? 'Play video' : 'Open image'}
 	<a
 		class={parts.frame()}
-		href={url}
-		onclick={(event) => open(event, url)}
-		aria-label={many ? `Open image ${index + 1} of ${shown.length}` : 'Open image'}
+		href={target}
+		onclick={(event) => open(event, target)}
+		aria-label={many ? `${what} ${index + 1} of ${shown.length}` : what}
 	>
 		<img
 			class={parts.image()}
@@ -143,7 +154,13 @@
 			}}
 			onerror={() => failed.add(url)}
 		/>
-		<span class={parts.open()}><ArrowUpRight class="size-3.5" /></span>
+		{#if entry.video}
+			<span class={parts.play()}>
+				<span class={parts.playButton()}><Play class="ml-0.5 size-5 fill-current" /></span>
+			</span>
+		{:else}
+			<span class={parts.open()}><ArrowUpRight class="size-3.5" /></span>
+		{/if}
 	</a>
 {/snippet}
 
@@ -152,8 +169,8 @@
 {:else if many}
 	<div class={styles.carousel()} role="group" aria-roledescription="carousel">
 		<div class={styles.track()} bind:this={track} onscroll={update} {@attach watch}>
-			{#each shown as url, index (url)}
-				{@render picture(url, index)}
+			{#each shown as entry, index (entry.url)}
+				{@render picture(entry, index)}
 			{/each}
 		</div>
 		<span class={styles.counter()}>{active + 1} / {shown.length}</span>
@@ -172,7 +189,7 @@
 			onclick={() => go(active + 1)}><ChevronRight class="size-4" /></button
 		>
 		<div class={styles.dots()}>
-			{#each shown as url, index (url)}
+			{#each shown as entry, index (entry.url)}
 				<button
 					type="button"
 					class={dotVariants({ active: index === active })}

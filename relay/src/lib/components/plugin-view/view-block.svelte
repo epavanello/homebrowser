@@ -10,25 +10,26 @@
 				'min-w-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-500 motion-safe:fill-mode-both',
 			empty:
 				'flex flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground',
-			card: 'group/card relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-[translate,box-shadow,border-color] duration-300 ease-out hover:border-foreground/15 hover:shadow-lg hover:shadow-foreground/5 motion-safe:hover:-translate-y-0.5',
+			card: 'group/card relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-[box-shadow,border-color] duration-300 ease-out hover:border-foreground/15 hover:shadow-md hover:shadow-foreground/5',
 			inset:
 				'relative flex min-w-0 flex-col gap-2.5 rounded-lg border border-l-[3px] border-l-primary/40 bg-muted/40 p-3 text-card-foreground transition-colors duration-300 hover:border-l-primary hover:bg-muted/70',
-			header: 'flex min-w-0 items-center gap-3',
+			header: 'flex min-w-0 items-start gap-3',
+			author:
+				'-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
 			avatar:
-				'size-10 shrink-0 rounded-full bg-muted object-cover shadow-sm ring-2 ring-background outline outline-border/70',
+				'size-10 shrink-0 rounded-full bg-muted object-cover shadow-sm ring-2 ring-background outline outline-border/70 transition-[outline-color] duration-200 group-hover/author:outline-primary/60',
 			initial:
 				'grid size-10 shrink-0 place-items-center rounded-full bg-linear-to-br from-primary/80 to-primary/40 text-sm font-semibold text-primary-foreground shadow-sm ring-2 ring-background',
 			headerText: 'flex min-w-0 flex-1 flex-col leading-tight',
-			title:
-				'truncate rounded-sm text-sm font-semibold underline-offset-2 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-			titleLink: 'hover:text-primary hover:underline',
+			title: 'truncate text-sm font-semibold transition-colors group-hover/author:text-primary',
 			subtitle: 'truncate text-xs text-muted-foreground',
-			time: 'flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums',
-			external:
-				'size-3.5 opacity-0 transition-all duration-300 group-hover/card:opacity-100 motion-safe:-translate-x-1 motion-safe:group-hover/card:translate-x-0',
-			stats: 'flex flex-wrap gap-1.5',
-			stat: 'inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-xs text-muted-foreground ring-1 ring-transparent transition-all duration-200 hover:bg-primary/10 hover:text-primary hover:ring-primary/20',
-			statIcon: 'size-3.5 transition-transform duration-200 group-hover/stat:scale-110',
+			time: 'flex shrink-0 items-center gap-1 pt-0.5 text-xs text-muted-foreground tabular-nums',
+			open: 'group/open -mt-0.5 -mr-1.5 flex shrink-0 items-center gap-1 rounded-full py-1 pr-1.5 pl-2 text-xs text-muted-foreground tabular-nums transition-colors outline-none hover:bg-primary/10 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50',
+			openIcon:
+				'size-3.5 transition-transform duration-200 group-hover/open:translate-x-0.5 group-hover/open:-translate-y-0.5',
+			stats: 'flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground',
+			stat: 'inline-flex items-center gap-1.5',
+			statIcon: 'size-3.5 opacity-80',
 			statValue: 'font-semibold text-foreground tabular-nums',
 			fields:
 				'grid grid-cols-[auto_minmax(0,1fr)] overflow-hidden rounded-lg border text-sm [&>*]:border-b [&>*:nth-last-child(-n+2)]:border-b-0',
@@ -67,7 +68,7 @@
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import User from '@lucide/svelte/icons/user';
 	import { readPath, readText, type Block, type StatIcon } from '#lib/plugin-view/spec.ts';
-	import ViewImages from './view-images.svelte';
+	import ViewImages, { type MediaEntry } from './view-images.svelte';
 	import ViewText from './view-text.svelte';
 	import Self from './view-block.svelte';
 
@@ -109,6 +110,27 @@
 	const list = (path: string) => {
 		const found = readPath(data, path);
 		return Array.isArray(found) ? found.slice(0, MAX_ITEMS) : [];
+	};
+	/** The media of an Images block: a path to URLs, or a list of items read one by one */
+	const mediaList = (block: Extract<Block, { type: 'Images' }>): MediaEntry[] => {
+		if (!block.items) return imageList(block.src).map((url) => ({ url, video: false }));
+		const found = readPath(data, block.items);
+		if (!Array.isArray(found)) return [];
+		return found.flatMap((item) => {
+			const url = readPath(item, block.src);
+			if (typeof url !== 'string' || !(url in images)) return [];
+			const link = block.link ? readText(item, block.link) : '';
+			const video = block.video ? readPath(item, block.video) === true : false;
+			return [{ url, video, link: isWebLink(link) ? link : undefined }];
+		});
+	};
+	const badges = (raw: string) => {
+		const found = raw.startsWith('$') ? readPath(data, raw) : undefined;
+		const all = Array.isArray(found) ? found : [text(raw)];
+		return all
+			.filter((item) => typeof item === 'string' || typeof item === 'number')
+			.map(String)
+			.filter(Boolean);
 	};
 	const imageList = (path: string) => {
 		const found = readPath(data, path);
@@ -183,45 +205,59 @@
 {:else if block.type === 'Header'}
 	{@const avatar = block.image ? imageList(block.image)[0] : undefined}
 	{@const href = text(block.link)}
+	{@const profile = text(block.profile)}
 	{@const title = text(block.title)}
 	{@const time = block.time ? when(block.time) : null}
 	<header class={styles.header()}>
-		{#if avatar}
-			<img class={styles.avatar()} src={images[avatar]} alt="" loading="lazy" />
-		{:else if block.image}
-			<span class={styles.initial()} aria-hidden="true">{title.trim().charAt(0).toUpperCase()}</span
-			>
-		{/if}
-		<div class={styles.headerText()}>
-			{#if href && isWebLink(href)}
-				<a
-					class="{styles.title()} {styles.titleLink()}"
-					{href}
-					onclick={(event) => follow(event, href)}>{title}</a
+		{#snippet who()}
+			{#if avatar}
+				<img class={styles.avatar()} src={images[avatar]} alt="" loading="lazy" />
+			{:else if block.image}
+				<span class={styles.initial()} aria-hidden="true"
+					>{title.trim().charAt(0).toUpperCase()}</span
 				>
-			{:else}
-				<span class={styles.title()}>{title}</span>
 			{/if}
-			{#if block.subtitle}<span class={styles.subtitle()}>{text(block.subtitle)}</span>{/if}
-		</div>
-		{#if time}
-			<time class={styles.time()} title={time.full}>
-				{time.short}
-				{#if href && isWebLink(href)}<ArrowUpRight class={styles.external()} />{/if}
-			</time>
+			<span class={styles.headerText()}>
+				<span class={styles.title()}>{title}</span>
+				{#if block.subtitle}<span class={styles.subtitle()}>{text(block.subtitle)}</span>{/if}
+			</span>
+		{/snippet}
+		{#if profile && isWebLink(profile)}
+			<a
+				class="group/author {styles.author()}"
+				href={profile}
+				title="Open profile"
+				onclick={(event) => follow(event, profile)}>{@render who()}</a
+			>
+		{:else}
+			<div class={styles.author()}>{@render who()}</div>
+		{/if}
+		{#if href && isWebLink(href)}
+			<a
+				class={styles.open()}
+				{href}
+				title={time ? `${time.full} · open` : 'Open'}
+				aria-label="Open"
+				onclick={(event) => follow(event, href)}
+			>
+				{#if time}<time>{time.short}</time>{/if}
+				<ArrowUpRight class={styles.openIcon()} />
+			</a>
+		{:else if time}
+			<time class={styles.time()} title={time.full}>{time.short}</time>
 		{/if}
 	</header>
 {:else if block.type === 'Text'}
 	{@const shown = text(block.value)}
 	{#if shown}<ViewText value={shown} tone={block.tone} {openLink} />{/if}
 {:else if block.type === 'Images'}
-	{@const urls = imageList(block.src).slice(0, 20)}
-	{#if urls.length > 0}<ViewImages {urls} {images} size={block.size} {openLink} />{/if}
+	{@const entries = mediaList(block).slice(0, 20)}
+	{#if entries.length > 0}<ViewImages {entries} {images} size={block.size} {openLink} />{/if}
 {:else if block.type === 'Stats'}
 	<div class={styles.stats()}>
 		{#each block.items as item (item.label)}
 			{@const Icon = item.icon ? ICONS[item.icon] : null}
-			<span class="group/stat {styles.stat()}" title={item.label}>
+			<span class={styles.stat()} title={item.label}>
 				{#if Icon}<Icon class={styles.statIcon()} aria-hidden="true" />{/if}
 				<span class={styles.statValue()}>{stat(item.value) || '—'}</span>
 				<span class={Icon ? 'sr-only' : ''}>{item.label}</span>
@@ -256,8 +292,8 @@
 		</table>
 	</div>
 {:else if block.type === 'Badge'}
-	{@const shown = text(block.value)}
-	{#if shown}<span class={styles.badge()}>{shown}</span>{/if}
+	{#each badges(block.value) as shown, index (index)}<span class={styles.badge()}>{shown}</span
+		>{/each}
 {:else if block.type === 'Link'}
 	{@const href = text(block.href)}
 	{#if href && isWebLink(href)}

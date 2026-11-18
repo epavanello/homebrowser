@@ -62,6 +62,7 @@ export type Block =
 	| { type: 'Card'; variant?: 'default' | 'inset'; children: Block[] }
 	/** `child` with `$` = `value`, shown only when `value` is present (a quoted post) */
 	| { type: 'With'; value: string; child: Block }
+	/** `link`: the item itself (a corner arrow); `profile`: who wrote it (avatar and name) */
 	| {
 			type: 'Header';
 			title: string;
@@ -69,9 +70,21 @@ export type Block =
 			image?: string;
 			time?: string;
 			link?: string;
+			profile?: string;
 	  }
 	| { type: 'Text'; value: string; tone?: 'default' | 'muted' | 'strong' }
-	| { type: 'Images'; src: string; size?: 'sm' | 'md' | 'lg' }
+	/**
+	 * `src` alone: a path to an image URL or a list of them. With `items` (a list of media),
+	 * `src`, `video` (boolean: a play button) and `link` (opened on click) are read from each item.
+	 */
+	| {
+			type: 'Images';
+			src: string;
+			items?: string;
+			video?: string;
+			link?: string;
+			size?: 'sm' | 'md' | 'lg';
+	  }
 	| { type: 'Stats'; items: { label: string; value: string; icon?: StatIcon }[] }
 	| { type: 'Fields'; items: { label: string; value: string }[] }
 	| { type: 'Table'; rows: string; columns: { label: string; value: string }[] }
@@ -110,7 +123,8 @@ export const blockSchema: z.ZodType<Block> = z.lazy(() =>
 				subtitle: value.optional(),
 				image: value.optional(),
 				time: value.optional(),
-				link: value.optional()
+				link: value.optional(),
+				profile: value.optional()
 			})
 			.strict(),
 		z
@@ -124,6 +138,9 @@ export const blockSchema: z.ZodType<Block> = z.lazy(() =>
 			.object({
 				type: z.literal('Images'),
 				src: value,
+				items: value.optional(),
+				video: value.optional(),
+				link: value.optional(),
 				size: z.enum(['sm', 'md', 'lg']).optional()
 			})
 			.strict(),
@@ -446,19 +463,54 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 			}
 			case 'Header':
 				scalar(scope, block.title, `${where}.title`);
-				for (const key of ['subtitle', 'time', 'link'] as const) {
+				for (const key of ['subtitle', 'time', 'link', 'profile'] as const) {
 					const field = block[key];
 					if (field) scalar(scope, field, `${where}.${key}`);
 				}
 				if (block.image) images(scope, block.image, `${where}.image`, false);
 				return;
-			case 'Images':
-				images(scope, block.src, `${where}.src`, true);
+			case 'Images': {
+				if (!block.items) {
+					images(scope, block.src, `${where}.src`, true);
+					for (const key of ['video', 'link'] as const) {
+						if (block[key]) {
+							problems.push(
+								`${where}.${key}: needs "items" (the list of media), read for each item.`
+							);
+						}
+					}
+					return;
+				}
+				const media = list(scope, block.items, `${where}.items`);
+				if (!media) return;
+				images(media, block.src, `${where}.src`, false);
+				if (block.link) scalar(media, block.link, `${where}.link`);
+				if (block.video) {
+					const found = block.video.startsWith('$') ? resolve(media, block.video, root) : null;
+					if (typeof found === 'string') problems.push(`${where}.video: ${found}`);
+					else if (!found || found.kind !== 'boolean' || found.many) {
+						problems.push(
+							`${where}.video: must be a path to a boolean of each item (true: a video, shown with a play button).`
+						);
+					}
+				}
 				return;
+			}
 			case 'Text':
-			case 'Badge':
 				scalar(scope, block.value, `${where}.value`);
 				return;
+			case 'Badge': {
+				// One badge, or one per element of a list of strings ($.tags[*])
+				const found = block.value.startsWith('$') ? resolve(scope, block.value, root) : null;
+				if (found && typeof found !== 'string' && found.many) {
+					if (!SCALARS.includes(found.kind)) {
+						problems.push(
+							`${where}.value: ${block.value} is a list of ${describe(found.kind)}; badges show text.`
+						);
+					}
+				} else scalar(scope, block.value, `${where}.value`);
+				return;
+			}
 			case 'Link':
 				scalar(scope, block.href, `${where}.href`);
 				if (block.label) scalar(scope, block.label, `${where}.label`);
@@ -532,9 +584,17 @@ export function viewImages(view: Block, data: unknown): string[] {
 			case 'Header':
 				if (block.image) add(readPath(scope, block.image));
 				return;
-			case 'Images':
-				add(readPath(scope, block.src));
+			case 'Images': {
+				if (!block.items) {
+					add(readPath(scope, block.src));
+					return;
+				}
+				const media = readPath(scope, block.items);
+				if (Array.isArray(media)) {
+					for (const item of media.slice(0, 20)) add(readPath(item, block.src));
+				}
 				return;
+			}
 			default:
 				return;
 		}

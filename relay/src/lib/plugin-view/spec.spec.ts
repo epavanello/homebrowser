@@ -26,7 +26,14 @@ const output = {
 					},
 					media: {
 						type: 'array',
-						items: { type: 'object', properties: { url: { type: 'string' } } }
+						items: {
+							type: 'object',
+							properties: {
+								url: { type: 'string' },
+								video: { type: 'boolean' },
+								page: { type: 'string' }
+							}
+						}
 					},
 					tags: { type: 'array', items: { type: 'string' } }
 				}
@@ -187,6 +194,55 @@ describe('plugin views', () => {
 				'view.item.value: $.author.handle is not in the output schema (fields of $.author: name).'
 			]
 		});
+	});
+});
+
+describe('media, profiles and badge lists', () => {
+	const card = (child: unknown) => ({ type: 'List', items: '$.items', item: child });
+
+	test('Images read per item: src, video and link', () => {
+		const view = card({
+			type: 'Images',
+			items: '$.media',
+			src: '$.url',
+			video: '$.video',
+			link: '$.page'
+		});
+		expect(checkView(view, output)).toMatchObject({ ok: true });
+		const data = {
+			items: [{ media: [{ url: 'https://a/1.jpg', video: true }, { url: 'https://a/2.jpg' }] }]
+		};
+		expect(viewImages(view as never, data)).toEqual(['https://a/1.jpg', 'https://a/2.jpg']);
+	});
+
+	test('video must be a boolean of each item, and needs items', () => {
+		const wrong = checkView(
+			card({ type: 'Images', items: '$.media', src: '$.url', video: '$.page' }),
+			output
+		);
+		expect(wrong.ok).toBe(false);
+		if (!wrong.ok) expect(wrong.problems[0]).toMatch(/video: must be a path to a boolean/);
+		const loose = checkView(card({ type: 'Images', src: '$.media[*].url', video: '$.x' }), output);
+		expect(loose.ok).toBe(false);
+		if (!loose.ok) expect(loose.problems[0]).toMatch(/video: needs "items"/);
+	});
+
+	test('Header profile and Badge lists', () => {
+		const view = card({
+			type: 'Stack',
+			children: [
+				{
+					type: 'Header',
+					title: '$.author.name',
+					link: '$.url',
+					profile: 'https://x.com/{$.author.handle}'
+				},
+				{ type: 'Badge', value: '$.tags[*]' }
+			]
+		});
+		expect(checkView(view, output)).toMatchObject({ ok: true });
+		const media = checkView(card({ type: 'Badge', value: '$.media[*]' }), output);
+		expect(media.ok).toBe(false);
 	});
 });
 

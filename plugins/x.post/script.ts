@@ -7,6 +7,7 @@
  * or one video/GIF per post, no mixing, reply-only options with replies, and so on. The whole
  * thread is typed into one composer and published with a single click, so a refused post never
  * leaves half a thread behind. `dryRun` fills everything and stops before that click.
+ * `schedule` sets a date in X's own Schedule dialog: the click then schedules instead of posting.
  */
 type Media = { url: string; type?: 'image' | 'gif' | 'video' };
 type Post = { text?: string; media?: Media[] };
@@ -19,6 +20,7 @@ type Input = {
 	community?: string;
 	replySettings?: 'everyone' | 'following' | 'verified' | 'mentioned';
 	longPosts?: boolean;
+	schedule?: string;
 	dryRun?: boolean;
 };
 
@@ -183,6 +185,38 @@ export default async function run(page: Page, input: Input) {
 			problems.push(`posts[${i}]: at most ${TYPE_MAX} characters per post through the browser.`);
 	if (posts.length > MAX_THREAD)
 		problems.push(`A thread has at most ${MAX_THREAD} posts (got ${posts.length}).`);
+	// ── schedule: a date and time, with a zone (Z, +01:00) or in the browser's own zone ──
+	let when: { fields: number[]; offset: number | null } | null = null;
+	if (input.schedule) {
+		const m = String(input.schedule)
+			.trim()
+			.match(
+				/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
+			);
+		if (!m) {
+			problems.push(
+				`schedule: "${input.schedule}" is not a date and time: use 2026-11-20T09:30 (the browser's time zone) or 2026-11-20T09:30+01:00.`
+			);
+		} else {
+			const fields = m.slice(1, 6).map(Number);
+			const zone = m[6];
+			const offset = !zone
+				? null
+				: zone === 'Z'
+					? 0
+					: (zone[0] === '-' ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2)));
+			const utc = Date.UTC(fields[0]!, fields[1]! - 1, fields[2]!, fields[3]!, fields[4]!);
+			const at = utc - (offset ?? 0) * 60000;
+			const slack = offset === null ? 14 * 3600e3 : 0; // zone unknown until the dialog opens
+			if (isNaN(utc) || fields[1]! < 1 || fields[1]! > 12 || fields[2]! < 1 || fields[2]! > 31)
+				problems.push(`schedule: "${input.schedule}" is not a valid date.`);
+			else if (at + slack < Date.now() + 5 * 60000)
+				problems.push('schedule: the time must be at least 5 minutes in the future.');
+			else if (at - slack > Date.now() + 540 * 86400e3)
+				problems.push('schedule: X schedules at most about 18 months ahead.');
+			else when = { fields, offset };
+		}
+	}
 	if (problems.length) throw new Error('Nothing was posted. ' + problems.join(' '));
 
 	// ── The composer ───────────────────────────────────────────────────────────────────
@@ -311,15 +345,169 @@ export default async function run(page: Page, input: Input) {
 	}
 	await waitReady('typing the text');
 
+	// ── Schedule: X's own dialog (Month, Day, Year, Hour, Minute in the browser's zone) ──
+	let scheduledFor: string | null = null;
+	if (when) {
+		const option = page.locator(`${D}[data-testid="scheduleOption"]`);
+		if (!(await option.count()))
+			throw new Error('Nothing was posted. X offers no Schedule button in this composer.');
+		await option.first().click();
+		const confirm = page.locator('[data-testid="scheduledConfirmationPrimaryAction"]');
+		await confirm.waitFor({ timeout: 10000 });
+		const pickers = page.locator('[role="dialog"] select');
+		if ((await pickers.count()) < 5)
+			throw new Error(
+				'Nothing was posted. X changed its Schedule dialog (no date and time pickers).'
+			);
+		const selected = async (i: number) => {
+			const snap = await pickers.nth(i).ariaSnapshot();
+			return snap.match(/option "([^"]+)" \[selected\]/)?.[1] ?? '';
+		};
+		const MONTHS = [
+			'january',
+			'february',
+			'march',
+			'april',
+			'may',
+			'june',
+			'july',
+			'august',
+			'september',
+			'october',
+			'november',
+			'december'
+		];
+		const browserNow = [
+			Number(await selected(2)),
+			MONTHS.indexOf((await selected(0)).toLowerCase()) + 1,
+			Number(await selected(1)),
+			Number(await selected(3)),
+			Number(await selected(4))
+		];
+		let fields = when.fields;
+		if (when.offset !== null) {
+			// X proposes "now + 1 hour" in the browser's zone: that gives the zone's offset
+			const shown = Date.UTC(
+				browserNow[0]!,
+				browserNow[1]! - 1,
+				browserNow[2]!,
+				browserNow[3]!,
+				browserNow[4]!
+			);
+			if (isNaN(shown) || browserNow[1]! < 1)
+				throw new Error(
+					"Nothing was posted. Could not read the browser's time zone from X's Schedule dialog: give schedule without a zone, in the browser's local time."
+				);
+			const browserOffset = Math.round((shown - (Date.now() + 3600e3)) / (15 * 60000)) * 15;
+			const at =
+				Date.UTC(fields[0]!, fields[1]! - 1, fields[2]!, fields[3]!, fields[4]!) -
+				when.offset * 60000;
+			const local = new Date(at + browserOffset * 60000);
+			fields = [
+				local.getUTCFullYear(),
+				local.getUTCMonth() + 1,
+				local.getUTCDate(),
+				local.getUTCHours(),
+				local.getUTCMinutes()
+			];
+		}
+		const two = (n: number) => String(n).padStart(2, '0');
+		const pick = async (i: number, values: string[]) => {
+			for (const v of values) {
+				try {
+					await pickers.nth(i).selectOption(v);
+					return;
+				} catch {}
+			}
+			await page.keyboard.press('Escape');
+			throw new Error(`Nothing was posted. X's Schedule dialog does not offer "${values[0]}".`);
+		};
+		const [y, mo, d, h, mi] = fields as [number, number, number, number, number];
+		await pick(2, [String(y)]);
+		await pick(0, [MONTHS[mo - 1]!.replace(/^./, (c) => c.toUpperCase()), String(mo)]);
+		await pick(1, [String(d)]);
+		await pick(3, [two(h), String(h)]);
+		await pick(4, [two(mi), String(mi)]);
+		const summary = (await page.locator('[role="dialog"]').last().innerText()).match(
+			/Will send on [^\n]+/
+		)?.[0];
+		if (!(await confirm.isEnabled())) {
+			await page.keyboard.press('Escape');
+			throw new Error(
+				`Nothing was posted. X refuses this schedule time${summary ? ` (${summary})` : ''}: it must be in the future and within about 18 months.`
+			);
+		}
+		await confirm.click();
+		const fmt = `${y}-${two(mo)}-${two(d)}T${two(h)}:${two(mi)}`;
+		scheduledFor = fmt;
+		notes.push(`${summary ?? 'Will send on ' + fmt} (the browser's time zone).`);
+		await waitReady('setting the schedule');
+	}
+
 	if (input.dryRun) {
 		return {
 			status: 'dry_run',
+			scheduledFor,
 			url: null,
 			posts: posts.map((p) => ({ id: null, url: null, text: p.text, media: p.media.length })),
 			replyTo: replyId,
 			quote: quoteId,
 			community: communityName,
 			notes: ['Everything is filled in; nothing was posted (dryRun).', ...notes]
+		};
+	}
+
+	// ── Scheduled: one click, X stores the post(s) to send at that time ─────────────────
+	if (when) {
+		const isScheduled = (r: { url(): string }) =>
+			/\/graphql\/[^/]+\/\w*Schedul\w*$/.test(r.url().split('?')[0]!);
+		await postButton.click();
+		const ids: string[] = [];
+		const findId = (o: any, depth = 0): string | null => {
+			if (!o || typeof o !== 'object' || depth > 6) return null;
+			if (typeof o.rest_id === 'string') return o.rest_id;
+			for (const k of Object.keys(o)) {
+				const found = findId(o[k], depth + 1);
+				if (found) return found;
+			}
+			return null;
+		};
+		let error: string | null = null;
+		for (let i = 0; i < posts.length; i++) {
+			const r = await page
+				.waitForResponse(isScheduled, { timeout: i === 0 ? 60000 : 5000 })
+				.catch(() => null);
+			if (!r) break;
+			const data = await r.json().catch(() => null);
+			const id = findId(data?.data);
+			if (id) ids.push(id);
+			else error = data?.errors?.[0]?.message ?? 'no id in the answer';
+		}
+		if (!ids.length)
+			throw new Error(
+				`X did not confirm the schedule${error ? `: ${error}` : ''}. Check x.com/compose/post/unsent/scheduled before retrying.`
+			);
+		if (ids.length < posts.length)
+			notes.push(
+				`X confirmed ${ids.length} scheduled item(s) for ${posts.length} posts: check x.com/compose/post/unsent/scheduled.`
+			);
+		return {
+			status: 'scheduled',
+			scheduledFor,
+			url: null,
+			posts: posts.map((p, i) => ({
+				id: ids[i] ?? null,
+				url: null,
+				text: p.text,
+				media: p.media.length
+			})),
+			replyTo: replyId,
+			quote: quoteId,
+			community: communityName,
+			notes: [
+				...notes,
+				'Scheduled posts are listed at https://x.com/compose/post/unsent/scheduled.'
+			]
 		};
 	}
 
@@ -362,6 +550,7 @@ export default async function run(page: Page, input: Input) {
 	}
 	return {
 		status: 'posted',
+		scheduledFor: null,
 		url: created[0]!.url,
 		posts: created,
 		replyTo: replyId,

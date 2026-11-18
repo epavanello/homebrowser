@@ -187,3 +187,16 @@ describe('x.react, x.follow, x.delete', () => {
 		await accepts('x.delete', { url: '1850000000000000010', dryRun: true });
 	});
 });
+
+describe('x.post schedule', () => {
+	test('a date and time, in the future, within about 18 months', async () => {
+		const post = { posts: [{ text: 'hi' }] };
+		await refuses('x.post', { ...post, schedule: 'tomorrow 9am' }, /not a date and time/);
+		await refuses('x.post', { ...post, schedule: '2026-13-01T09:00Z' }, /not a valid date/);
+		await refuses('x.post', { ...post, schedule: '2020-01-01T09:00Z' }, /at least 5 minutes/);
+		await refuses('x.post', { ...post, schedule: '2099-01-01T09:00+01:00' }, /18 months/);
+		const soon = new Date(Date.now() + 86400e3).toISOString().slice(0, 16);
+		await accepts('x.post', { ...post, schedule: soon });
+		await accepts('x.post', { ...post, schedule: `${soon}+01:00` });
+	});
+});

@@ -1,10 +1,10 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "x.post",
-	"version": 1,
+	"version": 2,
 	"draft": true,
 	"title": "Publish on X: a post, a thread, with images or video, a reply, a quote or into a Community",
-	"description": "ACTS: publishes on x.com with the owner's account, through X's own composer (needs the owner logged in). One post or a thread (posts[], typed into one composer and published with one click), each with up to 4 images or one video/GIF given as public https URLs (the browser downloads them). Optional: replyTo (a post link: the thread goes under it), quote (a post link: the first post quotes it), community (an X Community link the owner has joined), replySettings (who can reply to a new post). Checked before anything is typed, with a message naming what is wrong: length as X counts it (280, URLs 23, emoji and CJK 2; 25,000 with longPosts for Premium), media mix, combinations X refuses. split: true cuts an over-long text into a thread at paragraph, sentence or word boundaries (numbering adds 1/3). dryRun: true fills everything and stops before Post. Returns the new posts' ids and links. X itself may still refuse (duplicate text, rate limits): the error says how many posts went out.",
+	"description": "ACTS: publishes on x.com with the owner's account, through X's own composer (needs the owner logged in). One post or a thread (posts[], typed into one composer and published with one click), each with up to 4 images or one video/GIF given as public https URLs (the browser downloads them). Optional: replyTo (a post link: the thread goes under it), quote (a post link: the first post quotes it), community (an X Community link the owner has joined), replySettings (who can reply to a new post). Checked before anything is typed, with a message naming what is wrong: length as X counts it (280, URLs 23, emoji and CJK 2; 25,000 with longPosts for Premium), media mix, combinations X refuses. split: true cuts an over-long text into a thread at paragraph, sentence or word boundaries (numbering adds 1/3). schedule: a date and time sets X's own Schedule dialog and the click schedules instead of posting (it returns the scheduled ids; they are listed at x.com/compose/post/unsent/scheduled). dryRun: true fills everything and stops before Post. Returns the new posts' ids and links. X itself may still refuse (duplicate text, rate limits): the error says how many posts went out.",
 	"category": "social",
 	"tags": ["x", "twitter", "post", "thread", "publish"],
 	"author": {
@@ -18,7 +18,8 @@
 		"Publish this thread on X, numbered: <long text>",
 		"Reply to this X post with <text> and this image <url>: <post link>",
 		"Quote <post link> on X saying <text>",
-		"Post <text> in my X community <community link>"
+		"Post <text> in my X community <community link>",
+		"Schedule this post on X for tomorrow at 9:00"
 	],
 	"inputSchema": {
 		"type": "object",
@@ -97,6 +98,11 @@
 				"description": "The account has X Premium (posts up to 25,000 characters)",
 				"default": false
 			},
+			"schedule": {
+				"type": "string",
+				"maxLength": 40,
+				"description": "Schedule instead of posting now: 2026-11-20T09:30 in the browser's time zone, or with a zone (2026-11-20T09:30+01:00, …Z). At least 5 minutes ahead, at most about 18 months"
+			},
 			"dryRun": {
 				"type": "boolean",
 				"description": "Fill the composer but do not post",
@@ -110,8 +116,12 @@
 		"properties": {
 			"status": {
 				"type": "string",
-				"description": "posted, or dry_run",
-				"enum": ["posted", "dry_run"]
+				"description": "posted, scheduled, or dry_run",
+				"enum": ["posted", "scheduled", "dry_run"]
+			},
+			"scheduledFor": {
+				"type": ["string", "null"],
+				"description": "When X will send it, in the browser's time zone (YYYY-MM-DDTHH:MM)"
 			},
 			"url": {
 				"type": ["string", "null"],
@@ -171,6 +181,10 @@
 					{
 						"type": "Badge",
 						"value": "$.community"
+					},
+					{
+						"type": "Badge",
+						"value": "$.scheduledFor"
 					}
 				]
 			},

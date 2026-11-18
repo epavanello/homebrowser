@@ -106,3 +106,41 @@ describe('line mapping', () => {
 		);
 	});
 });
+
+describe('setInputFiles', () => {
+	/** Runs the library (transpiled) against a fake `browser.op` that records the calls */
+	function pageWith(answers: unknown[]) {
+		const calls: Record<string, unknown>[] = [];
+		const js = ts.transpileModule(`${PAGE_LIB}\nreturn page;`, {
+			compilerOptions: { target: ts.ScriptTarget.ES2022 }
+		}).outputText;
+		const browser = {
+			op: async (op: Record<string, unknown>) => {
+				calls.push(op);
+				return { value: answers.shift() ?? null, url: 'https://x.com/compose/post' };
+			}
+		};
+		const page = new Function('browser', js)(browser) as {
+			getByTestId(id: string): { setInputFiles(urls: string | string[]): Promise<void> };
+		};
+		return { page, calls };
+	}
+
+	test('sends URLs with the locator and calls again while the downloads are pending', async () => {
+		const { page, calls } = pageWith([{ pending: true, received: 10 }, { pending: true }, null]);
+		await page.getByTestId('fileInput').setInputFiles('https://cdn.example.com/a.jpg');
+		expect(calls).toHaveLength(3);
+		expect(calls[0]).toEqual({
+			op: 'setInputFiles',
+			urls: ['https://cdn.example.com/a.jpg'],
+			locator: [['getByTestId', 'fileInput']]
+		});
+	});
+
+	test('type-checks with a list of URLs and refuses other arguments', () => {
+		const ok = "await page.locator('input[type=file]').setInputFiles(['https://a.example/1.jpg']);";
+		expect(typeErrors(assembleScript(ok, {}))).toEqual([]);
+		const wrong = "await page.locator('input[type=file]').setInputFiles({ name: 'a.jpg' });";
+		expect(typeErrors(assembleScript(wrong, {})).length).toBeGreaterThan(0);
+	});
+});

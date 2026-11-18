@@ -250,3 +250,27 @@ export function assessElementAction(
 }
 
 const truncate = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/**
+ * Setting files on a file input (scripts' `setInputFiles`, files the daemon downloaded from public
+ * https URLs). It commits nothing by itself (the site's own Post or Upload button does, and is
+ * judged as any click), so it is allowed, but only on a real `<input type=file>` and never inside
+ * a payment provider's page or frame.
+ */
+export function assessUpload(
+	element: ElementFacts | null,
+	page: PageFacts,
+	config: GuardConfig
+): Verdict {
+	if (!element || element.tag !== 'input' || element.type !== 'file') {
+		return { verdict: 'block', reason: 'Files can only be set on an <input type="file">.' };
+	}
+	const paymentHosts = [...PAYMENT_HOSTS, ...config.extraPaymentHosts];
+	if (
+		hostMatches(page.host, paymentHosts) ||
+		(element.frameHost !== '' && hostMatches(element.frameHost, paymentHosts))
+	) {
+		return { verdict: 'block', reason: 'No files are uploaded to a payment provider.' };
+	}
+	return ALLOW;
+}

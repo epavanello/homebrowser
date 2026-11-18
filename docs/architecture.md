@@ -171,6 +171,16 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   own (`page.request` would be authenticated requests that bypass the guard), and nothing from
   sign-in or token endpoints. Matching (globs, RegExp, predicates) happens in the sandbox, so no
   script-supplied regular expression ever runs in the daemon.
+- **Files for uploads.** `locator.setInputFiles(urls)` takes **https URLs, never paths**: the
+  daemon downloads them into a folder of the run (`daemon/src/uploads.ts`) and sets them on the
+  `<input type=file>`, which the guard requires (and refuses on payment pages). Each download is
+  https on the default port, without credentials, from a host whose every address is public
+  (checked when connecting, so DNS rebinding cannot reach the LAN), at most three redirects, an
+  image or video content type (no SVG or HTML), and at most 512 MB per file and 1 GB per run;
+  the folder is deleted when the run ends (and at daemon start). A relay that is compromised
+  can thus only make the browser upload files that are already public on the web, never the
+  owner's own. Long downloads answer `pending` and the page library asks again, so no RPC
+  outlives its timeout.
 - **Approvals pause the run.** The approval is created exactly like an agent action's; the runner
   stops the script. `script_resume` waits for the decision and runs the script again from the
   start: calls before the paused one get their recorded answers (the browser is not touched
@@ -186,7 +196,11 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   the fork, and deleting the fork brings it back. The relay also lists them publicly, without
   sign-in, at `/directory` (`#lib/server/plugins/directory.ts`: repository content only, never the
   database), each with its example drawn by its view, its code and its schemas; these pages are
-  indexable and in the sitemap and `llms.txt`. Community scripts are modules
+  indexable and in the sitemap and `llms.txt`. A community plugin may be a **draft**
+  (`"draft": true`): bundled, but off until each owner enables it (a database row created for
+  any other reason, such as a fork, starts disabled too), marked "Draft" in the app, and absent
+  from the directory, the landing, the sitemap and `llms.txt`. Plugins that act on a site start
+  as drafts until someone has tested them with a test account. Community scripts are modules
   (`export default async function run(page, input)`, typed against `plugins/sdk.d.ts`); agents'
   scripts are function bodies. Both run the same way.
 - **Examples.** A plugin may carry an invented `example` (`{ input?, output }`, checked against

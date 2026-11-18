@@ -160,7 +160,13 @@ export type ScriptOp =
 	/** JSON responses of the script's hosts recorded in its tab after `after`; waits up to `wait` ms */
 	| { op: 'responses'; after: number; wait?: number }
 	/** The parsed (and redacted) JSON body of a recorded response */
-	| { op: 'responseBody'; id: number };
+	| { op: 'responseBody'; id: number }
+	/**
+	 * Files for an `<input type=file>`, given as https URLs (never paths): the daemon downloads
+	 * them (public hosts, images and videos, size-capped) into a folder of the run, deleted when
+	 * the run ends. Answers `{ pending: true }` while downloads continue: call again.
+	 */
+	| { op: 'setInputFiles'; locator: LocatorChain; urls: string[] };
 
 export const LOCATOR_READS = [
 	'count',
@@ -352,3 +358,21 @@ export const RPC_TIMEOUT_MS = 60_000;
 /** A script's run: at most this many hosts, and values of at most this many characters */
 export const MAX_SCRIPT_HOSTS = 10;
 export const MAX_SCRIPT_VALUE_CHARS = 1_000_000;
+/** Files a script may set on file inputs (`setInputFiles`): per call, per file, per run */
+export const MAX_UPLOAD_FILES = 20;
+export const MAX_UPLOAD_FILE_BYTES = 512 * 1024 * 1024;
+export const MAX_UPLOAD_RUN_BYTES = 1024 * 1024 * 1024;
+/** Content types a downloaded file may have (`image/*` and `video/*` only, no SVG) */
+export const UPLOAD_CONTENT_TYPES: Record<string, string> = {
+	'image/jpeg': 'jpg',
+	'image/png': 'png',
+	'image/gif': 'gif',
+	'image/webp': 'webp',
+	'image/heic': 'heic',
+	'image/heif': 'heif',
+	'image/avif': 'avif',
+	'video/mp4': 'mp4',
+	'video/quicktime': 'mov',
+	'video/webm': 'webm',
+	'video/x-m4v': 'm4v'
+};

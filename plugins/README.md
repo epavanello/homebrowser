@@ -46,6 +46,9 @@ plugins/
      with the view. Its images are files in `media/` (`"avatar": "media/avatar-1.svg"`; svg,
      png, jpg or webp, at most 200 KB each).
    - `prompts`: a few things to ask an agent that would use the plugin.
+   - `draft: true` for a plugin not yet tested end to end (typically one that posts or uploads):
+     owners get it switched off, see it marked "Draft", and the public directory leaves it out.
+     Remove the flag (and bump `version`) once it has been tested with a test account.
 3. Check it: `pnpm --filter relay test` (manifest, schemas, view, example, script types) and
    `pnpm --filter relay check`.
 4. Open a pull request. Say what the plugin reads or does on the site, and whether it needs the
@@ -55,6 +58,11 @@ plugins/
 
 - Read only by default. A plugin that acts (posts, buys, books, sends, deletes) says so in its
   description; the daemon's guard asks the owner before each such step anyway.
+- A plugin that acts validates its input first and fails with a message naming what is wrong
+  and what is allowed, before touching the page (`relay/src/lib/server/plugins/plugin-inputs.spec.ts`
+  checks it), and offers `dryRun` (fill everything, do not post).
+- Files to upload are public https URLs in the input; `locator.setInputFiles(urls)` makes the
+  daemon download them (images and videos only) and set them on the `<input type=file>`.
 - Declare every host the script opens or whose images the view shows; nothing else is reachable.
 - Return what callers need, not everything the site sends: every field costs tokens on every run.
 - No secrets, no tracking, no calls to third parties (the sandbox has no network anyway).

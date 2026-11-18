@@ -22,7 +22,8 @@ const ACTING = new Set([
 	'type',
 	'select',
 	'hover',
-	'wheel'
+	'wheel',
+	'setInputFiles'
 ]);
 
 /** Paused executions wait at most this long for an answer (beyond the approval's own TTL) */

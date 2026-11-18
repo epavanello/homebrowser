@@ -26,6 +26,7 @@ import { RpcFailure } from './errors.ts';
 import { hostMatches } from './guard.ts';
 import { buildLocator, validateChain } from './locators.ts';
 import { redact, secretValues } from './secrets.ts';
+import { checkUploadList, Uploads } from './uploads.ts';
 
 /** A run left alone this long (an approval never answered, a relay restart) closes its tab */
 const RUN_IDLE_MS = 30 * 60_000;
@@ -34,6 +35,8 @@ const MAX_LISTED = 100;
 const MAX_BODY_BYTES = 2_000_000;
 const MAX_WAIT_MS = 45_000;
 const READ_TIMEOUT_MS = 10_000;
+/** A setInputFiles call waits this long for its downloads, then answers `pending` (RPCs are short) */
+const UPLOAD_WAIT_MS = 40_000;
 
 /** Paths of sign-in, token and session endpoints: never recorded, whatever the host */
 export const AUTH_PATH =
@@ -122,10 +125,12 @@ export class Scripts {
 	#browser: HomeBrowser;
 	#agent: Agent;
 	#runs = new Map<string, Run>();
+	#uploads: Uploads;
 
-	constructor(browser: HomeBrowser, agent: Agent) {
+	constructor(browser: HomeBrowser, agent: Agent, uploads = new Uploads()) {
 		this.#browser = browser;
 		this.#agent = agent;
+		this.#uploads = uploads;
 		setInterval(() => {
 			for (const run of this.#runs.values()) {
 				if (Date.now() - run.lastUsed > RUN_IDLE_MS) void this.end(run.id);
@@ -161,6 +166,7 @@ export class Scripts {
 		if (!run) return { ok: true };
 		this.#runs.delete(run.id);
 		for (const wake of run.waiters) wake();
+		await this.#uploads.end(run.id);
 		if (run.tabId && this.#browser.tabs().some((tab) => tab.id === run.tabId)) {
 			await this.#browser.closeTab(run.tabId).catch(() => {});
 		}
@@ -325,6 +331,19 @@ export class Scripts {
 					timeout: clamp(op.timeout, 0, MAX_WAIT_MS, 30_000)
 				});
 				return done(null);
+			}
+			case 'setInputFiles': {
+				const locator = chain(op.locator);
+				const urls = checkUploadList(op.urls);
+				const { files, received } = await this.#uploads.prepare(run.id, urls, UPLOAD_WAIT_MS);
+				if (!files) return done({ pending: true, received });
+				return this.#agent
+					.upload(
+						locator,
+						files.map((file) => file.path),
+						tabId
+					)
+					.then((result) => fromAct(result, page));
 			}
 			case 'read':
 				return done(await this.#read(page, op));

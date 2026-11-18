@@ -70,6 +70,13 @@ interface Locator extends Locators {
 	isEnabled(): Promise<boolean>;
 	/** YAML accessibility tree of the element: a compact way to read a whole card */
 	ariaSnapshot(): Promise<string>;
+	/**
+	 * Homebrowser: sets files on this <input type="file"> (often hidden: locate the input, not
+	 * the button). Takes **https URLs, not paths**: the daemon downloads them from the public web
+	 * (images and videos only, at most 20 files of 512 MB, 1 GB per run) into a folder deleted
+	 * when the run ends. Waits for the downloads, then sets them like Playwright.
+	 */
+	setInputFiles(urls: string | string[]): Promise<void>;
 }
 
 /**

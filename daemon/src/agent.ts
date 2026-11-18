@@ -24,6 +24,7 @@ import { redact, screenshotMask, secretValues } from './secrets.ts';
 import {
 	assessElementAction,
 	assessNavigation,
+	assessUpload,
 	type ElementFacts,
 	type GuardConfig,
 	type Verdict
@@ -179,6 +180,30 @@ export class Agent {
 	/** Runs `task` in the action queue: scripts' own steps never interleave with agent actions */
 	serial<T>(task: () => Promise<T>): Promise<T> {
 		return this.#serial(task);
+	}
+
+	/**
+	 * Sets files on a script's `<input type=file>`. `paths` are files the daemon downloaded itself
+	 * (`uploads.ts`), never paths from the wire. The guard allows it only on a real file input,
+	 * outside payment pages; nothing is parked (uploading commits nothing by itself).
+	 */
+	upload(chain: LocatorChain, paths: string[], tabId: string): Promise<ActResult> {
+		return this.#serial(async () => {
+			const page = this.#browser.page(tabId);
+			const target = await this.#locateChain(page, chain);
+			const facts = await target
+				.evaluate(collectFacts, undefined, { timeout: ACTION_TIMEOUT_MS })
+				.catch(() => null);
+			const verdict = assessUpload(
+				facts,
+				{ url: page.url(), host: new URL(page.url()).host },
+				this.#guard
+			);
+			if (verdict.verdict === 'block') return { status: 'blocked', reason: verdict.reason };
+			await target.setInputFiles(paths, { timeout: 60_000 });
+			await settle(page);
+			return { status: 'done', page: null };
+		});
 	}
 
 	get guard(): GuardConfig {

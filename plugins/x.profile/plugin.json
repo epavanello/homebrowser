@@ -1,0 +1,481 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "x.profile",
+	"version": 1,
+	"draft": true,
+	"title": "An X profile: bio, counts and latest posts (posts, replies or media tab)",
+	"description": "Reads one X profile (needs the owner logged in to x.com) from X's own GraphQL responses: read only, no follows or likes. Returns the profile (name, bio with links expanded, location, website, join date, verification, followers/following/post counts, whether the owner follows it and it follows the owner) and its latest posts from the chosen tab, newest first, with the pinned post marked. Reposts carry the original author with repost: true. Protected accounts return the profile only, unless the owner follows them. About 20 posts per page; each extra page takes a few seconds of scrolling.",
+	"category": "social",
+	"tags": ["x", "twitter", "profile", "posts"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#0f1419",
+	"hosts": ["x.com", "twimg.com"],
+	"prompts": [
+		"What has @nasa posted on X this week?",
+		"Show me the X profile of @someone with their last 10 posts",
+		"Who is behind this X account and how many followers does it have? <link>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["handle"],
+		"properties": {
+			"handle": {
+				"type": "string",
+				"description": "@name, name or https://x.com/name",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"count": {
+				"type": "integer",
+				"description": "Posts to return",
+				"minimum": 1,
+				"maximum": 100,
+				"default": 20
+			},
+			"tab": {
+				"type": "string",
+				"description": "Profile tab",
+				"enum": ["posts", "replies", "media"],
+				"default": "posts"
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"$defs": {
+			"author": {
+				"type": "object",
+				"properties": {
+					"handle": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"verified": {
+						"type": "boolean"
+					},
+					"avatar": {
+						"type": ["string", "null"],
+						"description": "Profile picture URL (pbs.twimg.com)"
+					}
+				}
+			},
+			"post": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"author": {
+						"$ref": "#/$defs/author"
+					},
+					"text": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": ["string", "null"]
+					},
+					"metrics": {
+						"type": "object",
+						"properties": {
+							"replies": {
+								"type": ["number", "null"]
+							},
+							"reposts": {
+								"type": ["number", "null"]
+							},
+							"likes": {
+								"type": ["number", "null"]
+							},
+							"views": {
+								"type": ["number", "null"]
+							}
+						}
+					},
+					"media": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"type": {
+									"type": "string",
+									"description": "photo, video or animated_gif"
+								},
+								"video": {
+									"type": "boolean"
+								},
+								"preview": {
+									"type": ["string", "null"],
+									"description": "Image or video poster (pbs.twimg.com)"
+								},
+								"link": {
+									"type": ["string", "null"],
+									"description": "The media's page on X (where videos play)"
+								}
+							}
+						}
+					},
+					"inReplyTo": {
+						"type": ["string", "null"],
+						"description": "Handle replied to"
+					},
+					"quoted": {
+						"anyOf": [
+							{
+								"$ref": "#/$defs/post"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"repost": {
+						"type": "boolean",
+						"description": "Profile posts only: a repost by this account (author is the original's)"
+					},
+					"pinned": {
+						"type": "boolean",
+						"description": "Profile posts only: pinned on the profile"
+					}
+				},
+				"required": ["id", "url", "author", "text", "createdAt", "metrics", "media"]
+			}
+		},
+		"required": ["profile", "tab", "returned", "posts"],
+		"properties": {
+			"profile": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": ["string", "null"]
+					},
+					"handle": {
+						"type": "string"
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"url": {
+						"type": "string"
+					},
+					"avatar": {
+						"type": ["string", "null"]
+					},
+					"banner": {
+						"type": ["string", "null"]
+					},
+					"bio": {
+						"type": "string"
+					},
+					"location": {
+						"type": ["string", "null"]
+					},
+					"website": {
+						"type": ["string", "null"]
+					},
+					"joinedAt": {
+						"type": ["string", "null"]
+					},
+					"verified": {
+						"type": "boolean"
+					},
+					"verifiedType": {
+						"type": ["string", "null"],
+						"description": "Business, Government… when X labels it"
+					},
+					"protected": {
+						"type": "boolean"
+					},
+					"followers": {
+						"type": ["number", "null"]
+					},
+					"following": {
+						"type": ["number", "null"]
+					},
+					"posts": {
+						"type": ["number", "null"]
+					},
+					"youFollow": {
+						"type": "boolean"
+					},
+					"followsYou": {
+						"type": "boolean"
+					}
+				},
+				"required": ["handle", "url", "bio"]
+			},
+			"tab": {
+				"type": "string"
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"note": {
+				"type": ["string", "null"]
+			},
+			"posts": {
+				"type": "array",
+				"items": {
+					"$ref": "#/$defs/post"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Stack",
+		"children": [
+			{
+				"type": "Card",
+				"children": [
+					{
+						"type": "Images",
+						"src": "$.profile.banner",
+						"size": "lg"
+					},
+					{
+						"type": "Header",
+						"title": "$.profile.name",
+						"subtitle": "@{$.profile.handle}",
+						"image": "$.profile.avatar",
+						"link": "$.profile.url",
+						"profile": "$.profile.url"
+					},
+					{
+						"type": "Text",
+						"value": "$.profile.bio"
+					},
+					{
+						"type": "Fields",
+						"items": [
+							{
+								"label": "Location",
+								"value": "$.profile.location"
+							},
+							{
+								"label": "Website",
+								"value": "$.profile.website"
+							},
+							{
+								"label": "Joined",
+								"value": "$.profile.joinedAt"
+							}
+						]
+					},
+					{
+						"type": "Stats",
+						"items": [
+							{
+								"label": "Followers",
+								"value": "$.profile.followers",
+								"icon": "user"
+							},
+							{
+								"label": "Following",
+								"value": "$.profile.following",
+								"icon": "user"
+							},
+							{
+								"label": "Posts",
+								"value": "$.profile.posts",
+								"icon": "message"
+							}
+						]
+					},
+					{
+						"type": "Text",
+						"value": "$.note",
+						"tone": "muted"
+					}
+				]
+			},
+			{
+				"type": "List",
+				"items": "$.posts",
+				"empty": "No posts",
+				"item": {
+					"type": "Card",
+					"children": [
+						{
+							"type": "Header",
+							"title": "$.author.name",
+							"subtitle": "@{$.author.handle}",
+							"image": "$.author.avatar",
+							"time": "$.createdAt",
+							"link": "$.url",
+							"profile": "https://x.com/{$.author.handle}"
+						},
+						{
+							"type": "Text",
+							"value": "$.text"
+						},
+						{
+							"type": "Images",
+							"items": "$.media",
+							"src": "$.preview",
+							"video": "$.video",
+							"link": "$.link",
+							"size": "md"
+						},
+						{
+							"type": "With",
+							"value": "$.quoted",
+							"child": {
+								"type": "Card",
+								"variant": "inset",
+								"children": [
+									{
+										"type": "Header",
+										"title": "$.author.name",
+										"subtitle": "@{$.author.handle}",
+										"image": "$.author.avatar",
+										"time": "$.createdAt",
+										"link": "$.url",
+										"profile": "https://x.com/{$.author.handle}"
+									},
+									{
+										"type": "Text",
+										"value": "$.text"
+									},
+									{
+										"type": "Images",
+										"items": "$.media",
+										"src": "$.preview",
+										"video": "$.video",
+										"link": "$.link",
+										"size": "sm"
+									}
+								]
+							}
+						},
+						{
+							"type": "Stats",
+							"items": [
+								{
+									"label": "Replies",
+									"value": "$.metrics.replies",
+									"icon": "message"
+								},
+								{
+									"label": "Reposts",
+									"value": "$.metrics.reposts",
+									"icon": "repeat"
+								},
+								{
+									"label": "Likes",
+									"value": "$.metrics.likes",
+									"icon": "heart"
+								},
+								{
+									"label": "Views",
+									"value": "$.metrics.views",
+									"icon": "eye"
+								}
+							]
+						}
+					]
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"handle": "@orbitlabs",
+			"count": 2
+		},
+		"output": {
+			"profile": {
+				"id": "1700000000000000001",
+				"handle": "orbitlabs",
+				"name": "Orbit Labs",
+				"url": "https://x.com/orbitlabs",
+				"avatar": "media/avatar-orbit.svg",
+				"banner": "media/banner-orbit.svg",
+				"bio": "Small rockets, big questions. Launch notes from a fictional garage team. https://orbitlabs.example",
+				"location": "Somewhere near the coast",
+				"website": "https://orbitlabs.example",
+				"joinedAt": "2019-04-02T09:00:00.000Z",
+				"verified": true,
+				"verifiedType": null,
+				"protected": false,
+				"followers": 48210,
+				"following": 312,
+				"posts": 2875,
+				"youFollow": true,
+				"followsYou": false
+			},
+			"tab": "posts",
+			"returned": 2,
+			"note": null,
+			"posts": [
+				{
+					"id": "1850000000000000101",
+					"url": "https://x.com/orbitlabs/status/1850000000000000101",
+					"author": {
+						"handle": "orbitlabs",
+						"name": "Orbit Labs",
+						"verified": true,
+						"avatar": "media/avatar-orbit.svg"
+					},
+					"text": "Static fire done. Next window opens Friday at dawn if the wind behaves.",
+					"createdAt": "2026-11-18T15:20:00.000Z",
+					"metrics": {
+						"replies": 41,
+						"reposts": 96,
+						"likes": 1320,
+						"views": 40200
+					},
+					"media": [
+						{
+							"type": "photo",
+							"video": false,
+							"preview": "media/photo-launch.svg",
+							"link": "https://x.com/orbitlabs/status/1850000000000000101/photo/1"
+						}
+					],
+					"inReplyTo": null,
+					"quoted": null,
+					"repost": false,
+					"pinned": true
+				},
+				{
+					"id": "1850000000000000102",
+					"url": "https://x.com/orbitlabs/status/1850000000000000102",
+					"author": {
+						"handle": "orbitlabs",
+						"name": "Orbit Labs",
+						"verified": true,
+						"avatar": "media/avatar-orbit.svg"
+					},
+					"text": "Last night's test shot of the Moon through the tracking camera. Focus fixed, finally.",
+					"createdAt": "2026-11-17T21:05:00.000Z",
+					"metrics": {
+						"replies": 12,
+						"reposts": 30,
+						"likes": 610,
+						"views": 15800
+					},
+					"media": [
+						{
+							"type": "photo",
+							"video": false,
+							"preview": "media/photo-moon.svg",
+							"link": "https://x.com/orbitlabs/status/1850000000000000102/photo/1"
+						}
+					],
+					"inReplyTo": null,
+					"quoted": null,
+					"repost": false,
+					"pinned": false
+				}
+			]
+		}
+	}
+}

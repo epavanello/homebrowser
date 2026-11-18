@@ -1,0 +1,372 @@
+/**
+ * x.post: publishes on X through the owner's own composer (x.com): one post or a thread, with
+ * images or a video, as a reply, quoting a post, or into an X Community. ACTS: it posts.
+ *
+ * Everything is checked before the composer is touched (X's rules, as DevPost enforces them
+ * through the API): text length (weighted like X: URLs 23, CJK and emoji 2), at most four images
+ * or one video/GIF per post, no mixing, reply-only options with replies, and so on. The whole
+ * thread is typed into one composer and published with a single click, so a refused post never
+ * leaves half a thread behind. `dryRun` fills everything and stops before that click.
+ */
+type Media = { url: string; type?: 'image' | 'gif' | 'video' };
+type Post = { text?: string; media?: Media[] };
+type Input = {
+	posts: Post[];
+	split?: boolean;
+	numbering?: boolean;
+	replyTo?: string;
+	quote?: string;
+	community?: string;
+	replySettings?: 'everyone' | 'following' | 'verified' | 'mentioned';
+	longPosts?: boolean;
+	dryRun?: boolean;
+};
+
+export default async function run(page: Page, input: Input) {
+	const LIMIT = input.longPosts ? 25000 : 280;
+	const TYPE_MAX = 5000;
+	const MAX_THREAD = 25;
+	const problems: string[] = [];
+
+	// ── X's length rule (twitter-text v3, simplified): URLs 23, wide characters and emoji 2 ──
+	const URL_RE =
+		/https?:\/\/[^\s]+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|co|ai|app|it|de|fr|uk|me|ly|gg|tv)\b(?:\/[^\s]*)?/gi;
+	const narrow = (cp: number) =>
+		(cp >= 0 && cp <= 4351) ||
+		(cp >= 8192 && cp <= 8205) ||
+		(cp >= 8208 && cp <= 8223) ||
+		(cp >= 8242 && cp <= 8247);
+	const weighted = (text: string) => {
+		let length = 0;
+		const rest = text.replace(URL_RE, () => {
+			length += 23;
+			return '';
+		});
+		const chars = Array.from(rest);
+		for (let i = 0; i < chars.length; i++) {
+			const cp = chars[i]!.codePointAt(0)!;
+			if (/\p{Extended_Pictographic}/u.test(chars[i]!)) {
+				length += 2;
+				// one emoji: its joiners, variation selectors and skin tones count with it
+				while (i + 1 < chars.length) {
+					const next = chars[i + 1]!.codePointAt(0)!;
+					if (next === 0xfe0f || (next >= 0x1f3fb && next <= 0x1f3ff)) i++;
+					else if (next === 0x200d && i + 2 < chars.length) i += 2;
+					else break;
+				}
+			} else length += narrow(cp) ? 1 : 2;
+		}
+		return length;
+	};
+
+	/** Splits a long text into thread posts: paragraphs, then sentences, then words */
+	const splitText = (text: string, max: number): string[] => {
+		const out: string[] = [];
+		let current = '';
+		const push = () => {
+			if (current.trim()) out.push(current.trim());
+			current = '';
+		};
+		const pieces = text
+			.split(/\n{2,}/)
+			.flatMap((para, i) => [
+				...(i ? ['\n\n'] : []),
+				...(para.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) ?? [para])
+			]);
+		for (const piece of pieces) {
+			if (piece === '\n\n') {
+				if (current) current += '\n\n';
+				continue;
+			}
+			if (weighted(current + piece) <= max) {
+				current += piece;
+				continue;
+			}
+			push();
+			if (weighted(piece) <= max) {
+				current = piece.trimStart();
+				continue;
+			}
+			for (const word of piece.split(/(\s+)/)) {
+				if (weighted(current + word) <= max) current += word;
+				else {
+					push();
+					if (weighted(word) > max) throw new Error('A single word is longer than a post.');
+					current = word.trimStart();
+				}
+			}
+		}
+		push();
+		return out;
+	};
+
+	const idOf = (value: string | undefined, what: string) => {
+		if (!value) return null;
+		const id =
+			value.match(/status(?:es)?\/(\d{5,25})/)?.[1] ??
+			(/^\d{5,25}$/.test(value.trim()) ? value.trim() : null);
+		if (!id)
+			problems.push(
+				`${what}: "${value}" is not a post link (https://x.com/<user>/status/<id>) or id.`
+			);
+		return id;
+	};
+	const kindOf = (m: Media): 'image' | 'gif' | 'video' => {
+		if (m.type) return m.type;
+		const path = (() => {
+			try {
+				return new URL(m.url).pathname.toLowerCase();
+			} catch {
+				return '';
+			}
+		})();
+		if (/\.(mp4|mov|m4v|webm)$/.test(path)) return 'video';
+		if (/\.gif$/.test(path)) return 'gif';
+		return 'image';
+	};
+
+	// ── Validation (nothing touched yet) ───────────────────────────────────────────────
+	const given = Array.isArray(input.posts) ? input.posts : [];
+	if (!given.length) problems.push('posts: give at least one post ({ text, media }).');
+	const replyId = idOf(input.replyTo, 'replyTo');
+	const quoteId = idOf(input.quote, 'quote');
+	const communityId = input.community
+		? (input.community.match(/communities\/(\d+)/)?.[1] ??
+			(/^\d+$/.test(input.community.trim()) ? input.community.trim() : null))
+		: null;
+	if (input.community && !communityId)
+		problems.push(
+			`community: "${input.community}" is not a community link (https://x.com/i/communities/<id>) or id.`
+		);
+	if (replyId && quoteId)
+		problems.push('replyTo and quote: choose one (a reply cannot quote another post here).');
+	if (communityId && (replyId || quoteId))
+		problems.push(
+			'community: a reply or a quote goes where its parent is; post into a community as a new post only.'
+		);
+	if (replyId && input.replySettings)
+		problems.push('replySettings: only a new post chooses who can reply, not a reply.');
+
+	const posts: { text: string; media: Media[] }[] = [];
+	given.forEach((p, i) => {
+		const text = String(p.text ?? '')
+			.replace(/\r\n/g, '\n')
+			.trim();
+		const media = Array.isArray(p.media) ? p.media : [];
+		const at = given.length > 1 ? `posts[${i}]` : 'post';
+		if (!text && !media.length) problems.push(`${at}: empty (give text, media or both).`);
+		for (const m of media) {
+			if (!/^https:\/\//.test(String(m?.url ?? '')))
+				problems.push(
+					`${at}: media URLs must be public https links (got "${String(m?.url ?? '')}").`
+				);
+		}
+		const kinds = media.map(kindOf);
+		const moving = kinds.filter((k) => k !== 'image').length;
+		if (moving > 1 || (moving === 1 && media.length > 1))
+			problems.push(`${at}: X takes up to four images, or one video or GIF, not both.`);
+		if (media.length > 4) problems.push(`${at}: at most 4 images per post (got ${media.length}).`);
+		const length = weighted(text);
+		if (length > LIMIT && !input.split)
+			problems.push(
+				`${at}: ${length} characters as X counts them (URLs 23, emoji 2), the limit is ${LIMIT}${input.longPosts ? '' : ' (25,000 with longPosts for Premium accounts)'}; shorten it or set split: true.`
+			);
+		if (length > LIMIT && input.split) {
+			const parts = splitText(text, LIMIT - (input.numbering ? 8 : 0));
+			parts.forEach((part, j) => posts.push({ text: part, media: j === 0 ? media : [] }));
+		} else posts.push({ text, media });
+	});
+	if (input.numbering && posts.length > 1)
+		posts.forEach((p, i) => (p.text = `${p.text} ${i + 1}/${posts.length}`));
+	for (const [i, p] of posts.entries())
+		if (p.text.length > TYPE_MAX)
+			problems.push(`posts[${i}]: at most ${TYPE_MAX} characters per post through the browser.`);
+	if (posts.length > MAX_THREAD)
+		problems.push(`A thread has at most ${MAX_THREAD} posts (got ${posts.length}).`);
+	if (problems.length) throw new Error('Nothing was posted. ' + problems.join(' '));
+
+	// ── The composer ───────────────────────────────────────────────────────────────────
+	const D = '[role="dialog"] ';
+	const box = (i: number) => page.locator(`${D}[data-testid="tweetTextarea_${i}"]`);
+	const postButton = page.locator(`${D}[data-testid="tweetButton"]`);
+	const notes: string[] = [];
+	let communityName: string | null = null;
+
+	if (communityId) {
+		await page.goto(`https://x.com/i/communities/${communityId}`);
+		const heading = page.locator('main h2').first();
+		try {
+			await heading.waitFor({ timeout: 20000 });
+		} catch {
+			throw new Error(
+				'Nothing was posted. The community page did not load: is the owner logged in to x.com?'
+			);
+		}
+		communityName = (await heading.innerText()).trim();
+	}
+
+	if (replyId || quoteId) {
+		const id = (replyId ?? quoteId)!;
+		await page.goto(`https://x.com/i/status/${id}`);
+		const target = page
+			.locator(`article[data-testid="tweet"]:has(a[href$="/status/${id}"])`)
+			.first();
+		try {
+			await target.waitFor({ timeout: 20000 });
+		} catch {
+			throw new Error(
+				`Nothing was posted. Post ${id} did not load (deleted, protected, or the owner is not logged in).`
+			);
+		}
+		if (replyId) {
+			const reply = target.locator('[data-testid="reply"]');
+			if (!(await reply.isEnabled()))
+				throw new Error(
+					'Nothing was posted. The author limits who can reply to this post, and the owner is not allowed.'
+				);
+			await reply.click();
+		} else {
+			await target.locator('[data-testid="retweet"]').click();
+			await page.getByRole('menuitem', { name: 'Quote' }).click();
+		}
+	} else {
+		await page.goto('https://x.com/compose/post');
+	}
+	try {
+		await box(0).waitFor({ timeout: 20000 });
+	} catch {
+		throw new Error(
+			'Nothing was posted. The X composer did not open: is the owner logged in to x.com?'
+		);
+	}
+
+	if (communityName) {
+		await page.locator(D).getByRole('button', { name: 'Choose audience' }).first().click();
+		const item = page.getByRole('menuitem').filter({ hasText: communityName });
+		if (!(await item.count())) {
+			await page.keyboard.press('Escape');
+			throw new Error(
+				`Nothing was posted. "${communityName}" is not in the owner's communities on X: join it first.`
+			);
+		}
+		await item.first().click();
+	}
+
+	if (input.replySettings && input.replySettings !== 'everyone') {
+		const labels: Record<string, string[]> = {
+			following: ['Accounts you follow'],
+			verified: ['Checkmark users', 'Verified accounts'],
+			mentioned: ['Only accounts you mention']
+		};
+		const opener = page.locator(D).getByRole('button', { name: 'Everyone can reply' });
+		if (!(await opener.count()))
+			throw new Error('Nothing was posted. X shows no "who can reply" choice here.');
+		await opener.first().click();
+		let chosen = false;
+		for (const name of labels[input.replySettings]!) {
+			const radio = page.getByRole('radio', { name, exact: true });
+			if (await radio.count()) {
+				await radio.first().click();
+				chosen = true;
+				break;
+			}
+		}
+		if (!chosen) {
+			await page.keyboard.press('Escape');
+			throw new Error(
+				`Nothing was posted. X did not offer the "${input.replySettings}" reply setting.`
+			);
+		}
+	}
+
+	const waitReady = async (what: string) => {
+		for (let i = 0; i < 180; i++) {
+			if (await postButton.isEnabled()) return;
+			await page.waitForTimeout(1000);
+		}
+		throw new Error(
+			`Nothing was posted. X keeps the Post button disabled after ${what} (too long, or media still processing).`
+		);
+	};
+
+	for (const [i, post] of posts.entries()) {
+		if (i > 0) {
+			const add = page.locator(`${D}[data-testid="addButton"]`);
+			if (!(await add.count()))
+				throw new Error(
+					'Nothing was posted. X offers no "add post" button here (threads are not available for this audience).'
+				);
+			await add.first().click();
+			await box(i).waitFor({ timeout: 10000 });
+		}
+		if (post.text) await box(i).fill(post.text);
+		else await box(i).click();
+		if (post.media.length) {
+			await page
+				.locator(`${D}input[data-testid="fileInput"]`)
+				.first()
+				.setInputFiles(post.media.map((m) => m.url));
+			await waitReady(`attaching the media of post ${i + 1}`);
+		}
+	}
+	await waitReady('typing the text');
+
+	if (input.dryRun) {
+		return {
+			status: 'dry_run',
+			url: null,
+			posts: posts.map((p) => ({ id: null, url: null, text: p.text, media: p.media.length })),
+			replyTo: replyId,
+			quote: quoteId,
+			community: communityName,
+			notes: ['Everything is filled in; nothing was posted (dryRun).', ...notes]
+		};
+	}
+
+	// ── Publish: one click, X creates every post of the thread in order ───────────────
+	await postButton.click();
+	const created: { id: string; url: string; text: string; media: number }[] = [];
+	for (let i = 0; i < posts.length; i++) {
+		let data: any;
+		try {
+			const r = await page.waitForResponse(
+				(r) => /\/(CreateTweet|CreateNoteTweet)$/.test(r.url().split('?')[0]!),
+				{ timeout: 90000 }
+			);
+			data = await r.json();
+		} catch {
+			throw new Error(
+				`X did not confirm post ${i + 1} of ${posts.length} in time. Check the profile before retrying: ${created.length} confirmed so far.`
+			);
+		}
+		const result =
+			data?.data?.create_tweet?.tweet_results?.result ??
+			data?.data?.notetweet_create?.tweet_results?.result;
+		if (!result?.rest_id) {
+			const message = data?.errors?.[0]?.message ?? 'no post id in the answer';
+			throw new Error(
+				`X refused post ${i + 1} of ${posts.length}: ${message}. ${created.length} were posted before it.`
+			);
+		}
+		const handle =
+			result.core?.user_results?.result?.core?.screen_name ??
+			result.core?.user_results?.result?.legacy?.screen_name;
+		created.push({
+			id: result.rest_id,
+			url: handle
+				? `https://x.com/${handle}/status/${result.rest_id}`
+				: `https://x.com/i/status/${result.rest_id}`,
+			text: posts[i]!.text,
+			media: posts[i]!.media.length
+		});
+	}
+	return {
+		status: 'posted',
+		url: created[0]!.url,
+		posts: created,
+		replyTo: replyId,
+		quote: quoteId,
+		community: communityName,
+		notes
+	};
+}

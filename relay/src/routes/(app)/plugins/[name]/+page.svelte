@@ -9,8 +9,10 @@
 		Boundary,
 		Callout,
 		ChipList,
+		ClampedText,
 		CodeBlock,
 		ConfirmDialog,
+		Disclosure,
 		ItemList,
 		KeyValueList,
 		Page,
@@ -127,68 +129,7 @@
 			<ChipList items={shown.hosts} label="Hosts" />
 		</div>
 
-		<Section title="Version {shown.version}">
-			{#if shown.description}
-				<p class="mb-4 max-w-prose text-sm leading-relaxed whitespace-pre-line">
-					{shown.description}
-				</p>
-			{/if}
-			<KeyValueList
-				columns={2}
-				items={[
-					{
-						label: 'Status',
-						value:
-							shown.version === plugin.runnableVersion
-								? 'Runs with plugin_run'
-								: 'Not used by plugin_run'
-					},
-					{
-						label: 'Written by',
-						value: shown.author === 'owner' ? 'You' : (shown.clientName ?? 'An agent')
-					},
-					{ label: 'Saved', value: shown.createdAt, type: 'datetime' },
-					{ label: 'Input', value: shown.inputType, type: 'mono' },
-					{ label: 'Runs', value: `${plugin.runCount} (${plugin.failCount} failed)` },
-					{ label: 'Last run', value: plugin.lastRunAt, type: 'datetime' },
-					...(shown.note ? [{ label: 'Note', value: shown.note }] : []),
-					...(plugin.lastError ? [{ label: 'Last error', value: plugin.lastError }] : [])
-				]}
-			/>
-		</Section>
-
-		<Section
-			title="Code"
-			description="Runs in a sandbox; each browser call goes through the guard."
-		>
-			{#snippet actions()}
-				{#if !editing}
-					<Button
-						variant="outline"
-						size="sm"
-						onclick={() => {
-							code = shown.code;
-							description = shown.description;
-							note = '';
-							editing = true;
-						}}>Edit</Button
-					>
-				{/if}
-			{/snippet}
-			{#if editing}
-				<div class="flex flex-col gap-3">
-					<Textarea class="min-h-80 mono text-xs" bind:value={code} aria-label="Code" />
-					<Textarea bind:value={description} aria-label="Description" />
-					<Textarea bind:value={note} placeholder="What changed (optional)" aria-label="Note" />
-					<div class="flex gap-2">
-						<Button onclick={() => save(shown.version)}>Save as active version</Button>
-						<Button variant="ghost" onclick={() => (editing = false)}>Cancel</Button>
-					</div>
-				</div>
-			{:else}
-				<CodeBlock code={shown.code} html={shown.codeHtml} label="Code" />
-			{/if}
-		</Section>
+		{#if shown.description}<ClampedText text={shown.description} />{/if}
 
 		<Section title="Input" description="What an agent passes to plugin_run.">
 			<SchemaView
@@ -209,18 +150,79 @@
 			</Section>
 		{/if}
 
-		<Section
-			title="View"
-			description={shown.view
-				? 'How plugin_run shows the result in the chat: blocks bound to the output, checked against its schema when saved.'
-				: 'None: the result is only returned to the agent. A view is optional.'}
-		>
-			{#if shown.view}
-				<CodeBlock code={shown.view} html={shown.viewHtml} label="View" size="auto" />
-			{/if}
+		<Section title="Details">
+			<KeyValueList
+				columns={2}
+				items={[
+					{
+						label: 'Status',
+						value:
+							shown.version === plugin.runnableVersion
+								? 'Runs with plugin_run'
+								: 'Not used by plugin_run'
+					},
+					{
+						label: 'Written by',
+						value: shown.author === 'owner' ? 'You' : (shown.clientName ?? 'An agent')
+					},
+					{ label: 'Saved', value: shown.createdAt, type: 'datetime' },
+					{ label: 'Runs', value: `${plugin.runCount} (${plugin.failCount} failed)` },
+					{ label: 'Last run', value: plugin.lastRunAt, type: 'datetime' },
+					...(shown.note ? [{ label: 'Note', value: shown.note }] : []),
+					...(plugin.lastError ? [{ label: 'Last error', value: plugin.lastError }] : [])
+				]}
+			/>
 		</Section>
 
-		<Section title="Versions" variant="flush">
+		<Disclosure
+			title="Code"
+			description="{shown.code.split('\n')
+				.length} lines. Runs in a sandbox; each browser call goes through the guard."
+		>
+			{#if editing}
+				<div class="flex flex-col gap-3">
+					<Textarea class="min-h-80 mono text-xs" bind:value={code} aria-label="Code" />
+					<Textarea bind:value={description} aria-label="Description" />
+					<Textarea bind:value={note} placeholder="What changed (optional)" aria-label="Note" />
+					<div class="flex gap-2">
+						<Button onclick={() => save(shown.version)}>Save as active version</Button>
+						<Button variant="ghost" onclick={() => (editing = false)}>Cancel</Button>
+					</div>
+				</div>
+			{:else}
+				<CodeBlock code={shown.code} html={shown.codeHtml} label="Code" />
+				<div>
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={() => {
+							code = shown.code;
+							description = shown.description;
+							note = '';
+							editing = true;
+						}}>Edit</Button
+					>
+				</div>
+			{/if}
+		</Disclosure>
+
+		{#if shown.view}
+			<Disclosure
+				title="View"
+				description="How plugin_run shows the result in the chat, checked against the output schema."
+			>
+				<CodeBlock code={shown.view} html={shown.viewHtml} label="View" />
+			</Disclosure>
+		{:else}
+			<p class="text-sm text-muted-foreground">
+				No view: the result is only returned to the agent. A view is optional.
+			</p>
+		{/if}
+
+		<Disclosure
+			title="Versions"
+			description="{plugin.versions.length} saved{plugin.activeVersion ? `, v${plugin.activeVersion} active` : ''}"
+		>
 			<ItemList
 				variant="inset"
 				label="Versions"
@@ -240,7 +242,7 @@
 					href: versionHref(v.version)
 				}))}
 			/>
-		</Section>
+		</Disclosure>
 
 		<Section
 			title="Delete"

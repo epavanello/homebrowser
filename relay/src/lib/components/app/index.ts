@@ -5,6 +5,7 @@ export { default as AuthFrame } from './auth-frame.svelte';
 export { default as Boundary } from './boundary.svelte';
 export { default as Callout } from './callout.svelte';
 export { default as ChipList } from './chip-list.svelte';
+export { default as ClampedText } from './clamped-text.svelte';
 export { default as CodeBlock } from './code-block.svelte';
 export { default as ConfirmDialog } from './confirm-dialog.svelte';
 export { default as ConnectSteps } from './connect-steps.svelte';

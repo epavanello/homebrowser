@@ -16,7 +16,10 @@
 			desc: 'max-w-prose text-sm text-pretty text-muted-foreground',
 			nested: 'ml-1 flex min-w-0 flex-col border-l pl-2',
 			label: 'text-xs font-medium text-muted-foreground',
-			raw: 'mono max-h-48 overflow-auto rounded border bg-muted/40 p-2 text-xs'
+			raw: 'mono max-h-48 overflow-auto rounded border bg-muted/40 p-2 text-xs',
+			toggle: 'flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden',
+			chevron: 'size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90',
+			count: 'text-xs text-muted-foreground'
 		},
 		variants: {
 			/** Required fields read as plain text; optional ones are quieter */
@@ -29,13 +32,15 @@
 </script>
 
 <script lang="ts">
-	import { parseSchema, typeLabel, type SchemaNode } from './schema-view.ts';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import { contentOf, parseSchema, typeLabel, type SchemaNode } from './schema-view.ts';
 	import CodeBlock from './code-block.svelte';
 	import Disclosure from './disclosure.svelte';
 
 	/**
 	 * A JSON Schema as a readable field tree (name, type, required, default, constraints,
-	 * description), with the original JSON folded away underneath.
+	 * description), with the original JSON folded away underneath. Nested objects, lists and
+	 * alternatives start folded: the first level reads at a glance, details open on demand.
 	 */
 	type Props = {
 		schema: unknown;
@@ -55,51 +60,82 @@
 	const styles = $derived(schemaViewVariants());
 </script>
 
-{#snippet field(node: SchemaNode, isRoot: boolean)}
+{#snippet field(node: SchemaNode, isRoot: boolean, level: number)}
 	{@const s = schemaViewVariants({ required: node.required })}
-	<div class={s.row()} data-slot="schema-field">
-		<div class={s.head()}>
-			{#if node.name}
-				<span class={s.name()}>{node.name}</span>
-			{:else if node.key}
-				<span class="{s.name()} text-muted-foreground">{node.key}</span>
-			{:else if isRoot}
-				<span class="{s.name()} text-muted-foreground">value</span>
-			{/if}
-			<span class={s.type()}>{typeLabel(node)}</span>
-			{#if node.name}
-				<span class={s.flag()}>{node.required ? 'required' : 'optional'}</span>
-			{/if}
-			{#each node.constraints as c (c)}<span class={s.chip()}>{c}</span>{/each}
-			{#if node.defaultValue !== undefined}
-				<span class={s.meta()}>default <span class={s.chip()}>{node.defaultValue}</span></span>
-			{/if}
+	{@const content = contentOf(node)}
+	{@const inner = content.children.length + content.variants.length}
+	{@const folds = inner > 0 || node.raw !== undefined}
+	{#if folds}
+		<details class="group {s.row()}" open={level === 0} data-slot="schema-field">
+			<summary class={s.toggle()}>
+				<ChevronRight class={s.chevron()} aria-hidden="true" />
+				{@render head(node, isRoot, s)}
+				{#if inner}<span class={s.count()}
+						>{content.children.length
+							? `${content.children.length} ${content.children.length === 1 ? 'field' : 'fields'}`
+							: `${content.variants.length} options`}</span
+					>{/if}
+			</summary>
+			{@render body(node, content, s, level)}
+		</details>
+	{:else}
+		<div class={s.row()} data-slot="schema-field">
+			{@render head(node, isRoot, s)}
+			{@render body(node, content, s, level)}
 		</div>
-		{#if node.values.length}
-			<div class="flex flex-wrap items-center gap-1">
-				{#each node.values as v (v)}<span class={s.value()}>{v}</span>{/each}
-			</div>
+	{/if}
+{/snippet}
+
+{#snippet head(node: SchemaNode, isRoot: boolean, s: ReturnType<typeof schemaViewVariants>)}
+	<div class={s.head()}>
+		{#if node.name}
+			<span class={s.name()}>{node.name}</span>
+		{:else if node.key}
+			<span class="{s.name()} text-muted-foreground">{node.key}</span>
+		{:else if isRoot}
+			<span class="{s.name()} text-muted-foreground">value</span>
 		{/if}
-		{#if node.description}<p class={s.desc()}>{node.description}</p>{/if}
-		{#if node.raw !== undefined}
-			<pre class={s.raw()}>{JSON.stringify(node.raw, null, 2)}</pre>
+		<span class={s.type()}>{typeLabel(node)}</span>
+		{#if node.name}
+			<span class={s.flag()}>{node.required ? 'required' : 'optional'}</span>
 		{/if}
-		{#if node.variants.length}
-			<div class={s.nested()}>
-				{#each node.variants as v, i (i)}
-					<span class="{s.label()} pt-1">Option {i + 1}</span>
-					{@render field(v, false)}
-				{/each}
-			</div>
-		{/if}
-		{#if node.children.length}
-			<div class={s.nested()}>
-				{#each node.children as child, i (child.name ?? child.key ?? i)}
-					{@render field(child, false)}
-				{/each}
-			</div>
+		{#each node.constraints as c (c)}<span class={s.chip()}>{c}</span>{/each}
+		{#if node.defaultValue !== undefined}
+			<span class={s.meta()}>default <span class={s.chip()}>{node.defaultValue}</span></span>
 		{/if}
 	</div>
+{/snippet}
+
+{#snippet body(
+	node: SchemaNode,
+	content: ReturnType<typeof contentOf>,
+	s: ReturnType<typeof schemaViewVariants>,
+	level: number
+)}
+	{#if node.values.length}
+		<div class="flex flex-wrap items-center gap-1">
+			{#each node.values as v (v)}<span class={s.value()}>{v}</span>{/each}
+		</div>
+	{/if}
+	{#if node.description}<p class={s.desc()}>{node.description}</p>{/if}
+	{#if node.raw !== undefined}
+		<pre class={s.raw()}>{JSON.stringify(node.raw, null, 2)}</pre>
+	{/if}
+	{#if content.variants.length}
+		<div class={s.nested()}>
+			{#each content.variants as v, i (i)}
+				<span class="{s.label()} pt-1">Option {i + 1}</span>
+				{@render field(v, false, level + 1)}
+			{/each}
+		</div>
+	{/if}
+	{#if content.children.length}
+		<div class={s.nested()}>
+			{#each content.children as child, i (child.name ?? child.key ?? i)}
+				{@render field(child, false, level + 1)}
+			{/each}
+		</div>
+	{/if}
 {/snippet}
 
 <div class={styles.root()} data-slot="schema-view">
@@ -107,7 +143,7 @@
 	{#if rows.length}
 		<div class={styles.tree()} role="group" aria-label={label}>
 			{#each rows as row, i (row.name ?? row.key ?? i)}
-				{@render field(row, rows.length === 1 && row === root)}
+				{@render field(row, rows.length === 1 && row === root, 0)}
 			{/each}
 		</div>
 	{:else}

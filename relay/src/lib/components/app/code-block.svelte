@@ -20,7 +20,7 @@
 			/** `tall` caps long code with its own scroll; `auto` grows with the content */
 			size: {
 				auto: {},
-				tall: { pre: 'max-h-[32rem] overflow-y-auto', html: 'max-h-[32rem] overflow-y-auto' }
+				tall: { pre: 'max-h-96 overflow-y-auto', html: 'max-h-96 overflow-y-auto' }
 			}
 		},
 		defaultVariants: { size: 'tall' }

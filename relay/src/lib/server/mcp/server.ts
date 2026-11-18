@@ -7,6 +7,7 @@ import { brand } from '#lib/brand.ts';
 import { registerLiveApp } from './app.ts';
 import type { McpRequestContext } from './endpoint.ts';
 import { scriptsConfigured } from '#lib/server/plugins/service.ts';
+import { pluginCatalog } from '#lib/server/plugins/store.ts';
 import { registerMachineTools } from './machine-tools.ts';
 import { registerPluginTools } from './plugin-tools.ts';
 import { registerBrowserTools } from './tools.ts';
@@ -29,12 +30,22 @@ export const PLUGIN_INSTRUCTIONS = `
 
 Plugins: saved scripts that do a whole task on a site (read a feed, search, extract a list) and return JSON, far cheaper than reading pages. Before browsing a site for a task, plugin_search for it; plugin_describe shows input, output and code; plugin_run runs one. When you repeat a task on a site, make a plugin: write a Playwright-style script, try it with script_run, then plugin_save it with JSON Schemas for input and output. Scripts run in their own tab, only on the hosts they declare, and the guard still stops payments and sends (the run pauses: script_resume). If a plugin fails because the site changed, fix it and save a new version.`;
 
-export function createBrowserServer(request: McpRequestContext): McpServer {
+/** With plugins, checking them comes first: one call instead of reading pages */
+const PLUGINS_FIRST = `How to work:
+0. Before browsing a site for a task, check the saved plugins (listed at the end, or plugin_search): plugin_run does the whole task in one call and returns JSON.
+1.`;
+
+export async function createBrowserServer(request: McpRequestContext): Promise<McpServer> {
 	const plugins = scriptsConfigured();
+	const instructions = plugins
+		? INSTRUCTIONS.replace('How to work:\n1.', PLUGINS_FIRST) +
+			PLUGIN_INSTRUCTIONS +
+			(await pluginCatalog(request.userId).catch(() => ''))
+		: INSTRUCTIONS;
 	const server = new McpServer(
 		{ name: brand.name.toLowerCase(), title: brand.name, version: SERVER_VERSION },
 		{
-			instructions: plugins ? INSTRUCTIONS + PLUGIN_INSTRUCTIONS : INSTRUCTIONS,
+			instructions,
 			supportedProtocolVersions: [...MCP_PROTOCOL_VERSIONS]
 		}
 	);

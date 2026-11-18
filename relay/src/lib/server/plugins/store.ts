@@ -83,6 +83,31 @@ export async function listPlugins(userId: string, query?: string) {
 	});
 }
 
+const coversHost = (pluginHosts: string[], host: string) =>
+	pluginHosts.some((entry) => {
+		const domain = entry.toLowerCase().replace(/^\*\./, '');
+		return host === domain || host.endsWith(`.${domain}`);
+	});
+
+/** Enabled plugins whose hosts cover `host` (`www.x.com` is covered by `x.com`) */
+export async function pluginsForHost(userId: string, host: string) {
+	const rows = await listPlugins(userId);
+	return rows.filter(
+		({ plugin: p, version: v }) => !p.disabled && coversHost(v.hosts, host.toLowerCase())
+	);
+}
+
+/** One line per enabled plugin, for the server instructions (at most `max`) */
+export async function pluginCatalog(userId: string, max = 20): Promise<string> {
+	const rows = (await listPlugins(userId)).filter(({ plugin: p }) => !p.disabled);
+	if (!rows.length) return '';
+	const lines = rows
+		.slice(0, max)
+		.map(({ plugin: p, version: v }) => `- ${p.name} (${v.hosts.join(', ')}): ${v.title}`);
+	if (rows.length > max) lines.push(`- … and ${rows.length - max} more: plugin_search`);
+	return `\n\nSaved plugins (plugin_describe shows input and output):\n${lines.join('\n')}`;
+}
+
 export async function getPlugin(userId: string, name: string) {
 	const [row] = await db
 		.select()

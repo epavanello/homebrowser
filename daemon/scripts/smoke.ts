@@ -642,6 +642,24 @@ async function pluginFlows(origin: string) {
 	);
 	step('plugin_save → plugin_search → plugin_describe → plugin_run (input validated, defaults)');
 
+	// Agents learn about saved plugins up front (instructions) and when they open the site
+	const again = await rpc('initialize', {
+		protocolVersion: '2025-11-25',
+		capabilities: {},
+		clientInfo: { name: 'smoke', version: '0' }
+	});
+	assert(
+		/0\. Before browsing a site/.test(again.instructions) &&
+			again.instructions.includes(`- fixture.feed (${host}): Latest posts of the fixture feed`),
+		`instructions list the saved plugins: ${again.instructions.slice(-600)}`
+	);
+	const opened = await callText('browser_navigate', { url: `${origin}/feed.html` });
+	assert(
+		opened.text.includes(`Saved plugins for ${host}: fixture.feed`),
+		`opening the site points to its plugin: ${opened.text.slice(-400)}`
+	);
+	step('instructions list saved plugins; opening their site suggests plugin_run');
+
 	// The guard still decides inside scripts: paying pauses the run until the owner approves
 	const payScript = [
 		`await page.goto('${origin}/checkout.html');`,

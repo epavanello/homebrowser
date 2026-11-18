@@ -10,6 +10,8 @@ import type { Action, ActResult, PageSnapshot, TabInfo } from 'protocol';
 import { z } from 'zod';
 import { record } from '#lib/server/activity.ts';
 import { busyReason } from '#lib/server/busy.ts';
+import { scriptsConfigured } from '#lib/server/plugins/service.ts';
+import { pluginsForHost } from '#lib/server/plugins/store.ts';
 import { createApproval, takeResult, waitForApproval } from '#lib/server/approvals.ts';
 import { openHandoff, waitForHandoff } from '#lib/server/handoffs.ts';
 import { daemonFor, DaemonError, issueGrant } from '#lib/server/hub/index.ts';
@@ -121,6 +123,35 @@ function errorText(cause: unknown, machine?: Machine): CallToolResult {
 	return failure('Internal error in the relay. Try again.');
 }
 
+/**
+ * After opening a site that has saved plugins, the result says so: the agent learns about them
+ * at the moment it is about to read the page by hand.
+ */
+async function withPluginHint(
+	result: CallToolResult,
+	url: string,
+	userId: string
+): Promise<CallToolResult> {
+	if (!scriptsConfigured()) return result;
+	let host: string;
+	try {
+		host = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).hostname;
+	} catch {
+		return result;
+	}
+	const found = await pluginsForHost(userId, host).catch(() => []);
+	if (!found.length) return result;
+	const list = found
+		.slice(0, 5)
+		.map(({ plugin: p, version: v }) => `${p.name} (${v.title})`)
+		.join('; ');
+	const hint = `\n\nSaved plugins for ${host}: ${list}. If one does what you need, plugin_run is one call and cheaper than reading this page.`;
+	const [first, ...rest] = result.content;
+	return first?.type === 'text'
+		? { ...result, content: [{ ...first, text: first.text + hint }, ...rest] }
+		: result;
+}
+
 // ─── Tools ──────────────────────────────────────────────────────────────────────────────────
 
 const tabId = z
@@ -212,7 +243,8 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 			const action: Action = url
 				? { kind: 'navigate', url }
 				: { kind: 'history', direction: history! };
-			return act('browser_navigate', action, tab);
+			const result = await act('browser_navigate', action, tab);
+			return url && !result.isError ? withPluginHint(result, url, ctx.userId) : result;
 		}
 	);
 

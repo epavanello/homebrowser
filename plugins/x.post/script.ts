@@ -473,24 +473,30 @@ export default async function run(page: Page, input: Input) {
 				}
 			)
 			.catch(() => null);
-		// Confirm from X's own list of scheduled posts: same text, closest time
-		await page.goto('https://x.com/compose/post/unsent/scheduled');
-		let list: any[] = [];
-		try {
-			const r = await page.waitForResponse(
-				(r) => r.url().split('?')[0]!.endsWith('/FetchScheduledTweets'),
-				{ timeout: 20000 }
-			);
-			list = (await r.json())?.data?.viewer?.scheduled_tweet_list ?? [];
-		} catch {}
+		// Confirm from X's own list of scheduled posts: same text, closest time. The composer
+		// fetched the list before scheduling too, so read every list X sends, and reload if needed.
 		const first = posts[0]!.text.trim();
-		const match = list
-			.filter((x) => String(x.tweet_create_request?.status ?? '').trim() === first)
-			.sort(
-				(x, y) =>
-					Math.abs(Number(x.scheduling_info?.execute_at) - scheduledAt!) -
-					Math.abs(Number(y.scheduling_info?.execute_at) - scheduledAt!)
-			)[0];
+		const isList = (r: { url(): string }) =>
+			r.url().split('?')[0]!.endsWith('/FetchScheduledTweets');
+		const find = (list: any[]) =>
+			list
+				.filter((x) => String(x.tweet_create_request?.status ?? '').trim() === first)
+				.sort(
+					(x, y) =>
+						Math.abs(Number(x.scheduling_info?.execute_at) - scheduledAt!) -
+						Math.abs(Number(y.scheduling_info?.execute_at) - scheduledAt!)
+				)[0];
+		let match: any = null;
+		for (let attempt = 0; attempt < 3 && !match; attempt++) {
+			if (attempt === 0) await page.goto('https://x.com/compose/post/unsent/scheduled');
+			else await page.reload();
+			let r = await page.waitForResponse(isList, { timeout: 20000 }).catch(() => null);
+			while (r && !match) {
+				const list = (await r.json().catch(() => null))?.data?.viewer?.scheduled_tweet_list ?? [];
+				match = find(list);
+				if (!match) r = await page.waitForResponse(isList, { timeout: 1500 }).catch(() => null);
+			}
+		}
 		if (!match)
 			throw new Error(
 				'X did not list the scheduled post. Check https://x.com/compose/post/unsent/scheduled before retrying.'

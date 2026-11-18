@@ -1,0 +1,7 @@
+/* The plugin result panel (MCP App): the shared theme, system fonts (no font files in the HTML) */
+@import '../lib/styles/theme.css';
+
+html,
+body {
+	background: transparent;
+}

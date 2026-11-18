@@ -210,6 +210,8 @@ export const pluginVersion = sqliteTable(
 		inputSchema: json<Record<string, unknown>>('input_schema').notNull(),
 		/** JSON Schema of the returned value, when declared */
 		outputSchema: json<Record<string, unknown> | null>('output_schema'),
+		/** How the result is shown (`#lib/plugin-view/spec.ts`), checked against outputSchema */
+		view: json<Record<string, unknown> | null>('view'),
 		code: text('code').notNull(),
 		author: text('author', { enum: PLUGIN_AUTHORS }).notNull(),
 		clientName: text('client_name'),

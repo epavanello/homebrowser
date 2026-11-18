@@ -7,8 +7,10 @@
 import { ORIGIN } from '$app/env/private';
 import type { McpServer } from '@modelcontextprotocol/server';
 import html from './app.generated.html?raw';
+import viewHtml from './view.generated.html?raw';
 
 export const LIVE_APP_URI = 'ui://homebrowser/live.html';
+export const PLUGIN_VIEW_URI = 'ui://homebrowser/plugin-view.html';
 export const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
 function appMeta() {
@@ -33,6 +35,30 @@ export function registerLiveApp(server: McpServer): void {
 		},
 		async (uri) => ({
 			contents: [{ uri: uri.href, mimeType: APP_MIME_TYPE, text: html, _meta: appMeta() }]
+		})
+	);
+}
+
+/**
+ * The result of `plugin_run`, drawn with the plugin's view (blocks, no code). Images come only
+ * from the relay (`/plugin-media`, signed); the panel opens no other connection.
+ */
+function viewMeta() {
+	return { ui: { csp: { connectDomains: [] as string[], resourceDomains: [ORIGIN] } } };
+}
+
+export function registerPluginView(server: McpServer): void {
+	server.registerResource(
+		'plugin-view',
+		PLUGIN_VIEW_URI,
+		{
+			title: 'Plugin result',
+			description: "A plugin's result, drawn with its view.",
+			mimeType: APP_MIME_TYPE,
+			_meta: viewMeta()
+		},
+		async (uri) => ({
+			contents: [{ uri: uri.href, mimeType: APP_MIME_TYPE, text: viewHtml, _meta: viewMeta() }]
 		})
 	);
 }

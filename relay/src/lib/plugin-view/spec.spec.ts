@@ -1,0 +1,141 @@
+import { describe, expect, test } from 'vitest';
+import { checkView, readText, viewImages } from './spec.ts';
+
+const output = {
+	type: 'object',
+	properties: {
+		items: {
+			type: 'array',
+			items: {
+				type: 'object',
+				properties: {
+					author: {
+						type: 'object',
+						properties: {
+							handle: { type: 'string' },
+							name: { type: 'string' },
+							avatar: { type: ['string', 'null'] }
+						}
+					},
+					text: { type: 'string' },
+					createdAt: { type: 'string', format: 'date-time' },
+					url: { type: 'string' },
+					metrics: {
+						type: 'object',
+						properties: { likes: { type: 'integer' }, views: { type: ['integer', 'null'] } }
+					},
+					media: {
+						type: 'array',
+						items: { type: 'object', properties: { url: { type: 'string' } } }
+					},
+					tags: { type: 'array', items: { type: 'string' } }
+				}
+			}
+		},
+		cursor: { anyOf: [{ type: 'string' }, { type: 'null' }] }
+	}
+};
+
+const feed = {
+	type: 'List',
+	items: '$.items',
+	item: {
+		type: 'Card',
+		children: [
+			{
+				type: 'Header',
+				title: '$.author.name',
+				subtitle: '@{$.author.handle}',
+				image: '$.author.avatar',
+				time: '$.createdAt',
+				link: '$.url'
+			},
+			{ type: 'Text', value: '$.text' },
+			{ type: 'Images', src: '$.media[*].url' },
+			{ type: 'Stats', items: [{ label: 'Likes', value: '$.metrics.likes' }] }
+		]
+	}
+};
+
+describe('plugin views', () => {
+	test('a view aligned with the output schema passes', () => {
+		expect(checkView(feed, output)).toMatchObject({ ok: true });
+	});
+
+	test('no output schema, no view', () => {
+		expect(checkView(feed, null)).toEqual({
+			ok: false,
+			problems: ['A view needs an outputSchema: the view is checked against it.']
+		});
+	});
+
+	test('unknown blocks and fields are refused by name', () => {
+		const result = checkView({ type: 'Map', from: '$.a' }, output);
+		expect(result.ok).toBe(false);
+		if (!result.ok)
+			expect(result.problems.join('\n')).toMatch(/view\.type: unknown block \(available: Stack/);
+		const extra = checkView({ type: 'Text', value: '$.cursor', color: 'red' }, output);
+		expect(extra.ok).toBe(false);
+	});
+
+	test('paths that do not match the schema say what the schema has', () => {
+		const result = checkView(
+			{
+				type: 'List',
+				items: '$.items',
+				item: {
+					type: 'Stack',
+					children: [
+						{ type: 'Text', value: '$.txt' },
+						{ type: 'Text', value: '$.author' },
+						{ type: 'Images', src: '$.text.url' },
+						{ type: 'Text', value: '$.tags' }
+					]
+				}
+			},
+			output
+		);
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		expect(result.problems).toEqual([
+			'view.item.children[0].value: $.txt is not in the output schema (fields of $: author, text, createdAt, url, metrics, media, tags).',
+			'view.item.children[1].value: $.author is object in the output schema; this field shows text, numbers or booleans.',
+			'view.item.children[2].src: $.text is string in the output schema, so it has no field "url".',
+			'view.item.children[3].value: $.tags is array in the output schema; this field shows text, numbers or booleans.'
+		]);
+	});
+
+	test('a list must point to an array', () => {
+		const result = checkView(
+			{ type: 'List', items: '$.cursor', item: { type: 'Text', value: '$' } },
+			output
+		);
+		expect(result).toEqual({
+			ok: false,
+			problems: ['view.items: $.cursor is string in the output schema, not an array.']
+		});
+	});
+
+	test('values: paths, templates and literal text', () => {
+		const data = { author: { handle: 'shadcn', name: 'shadcn' }, metrics: { likes: 372 } };
+		expect(readText(data, '@{$.author.handle}')).toBe('@shadcn');
+		expect(readText(data, '$.metrics.likes')).toBe('372');
+		expect(readText(data, 'Likes')).toBe('Likes');
+		expect(readText(data, '$.missing')).toBe('');
+	});
+
+	test('images the view shows, for the relay to sign', () => {
+		const data = {
+			items: [
+				{
+					author: { avatar: 'https://pbs.twimg.com/a.jpg' },
+					media: [{ url: 'https://pbs.twimg.com/1.jpg' }]
+				},
+				{ author: { avatar: null }, media: [] }
+			]
+		};
+		expect(
+			viewImages(checkView(feed, output).ok ? (feed as never) : (null as never), data)
+		).toEqual(['https://pbs.twimg.com/a.jpg', 'https://pbs.twimg.com/1.jpg']);
+	});
+});

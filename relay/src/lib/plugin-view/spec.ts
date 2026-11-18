@@ -1,0 +1,476 @@
+/**
+ * Plugin views: how a plugin's result is shown in the chat (MCP App) and on the relay site.
+ *
+ * A view is optional. It is a tree of a few standard blocks (rendered with the app's own
+ * components and theme), bound to fields of the result by paths. It contains no code: whoever
+ * wrote the plugin (an agent, someone else) cannot run anything in the owner's chat.
+ *
+ * Values in blocks:
+ * - a path: `$` (the current item), `$.author.name`, `$.media[0].url`, `$.media[*].url` (all);
+ * - a template: text with `{$.path}` placeholders, e.g. `@{$.author.handle}`;
+ * - anything else is literal text.
+ * Inside `List.item` and `Table.columns`, `$` is the current element of the list.
+ *
+ * `checkView` verifies a view against the plugin's output schema before it is saved: every path
+ * must exist there with a type the block can show. A mismatch is an error that names the block,
+ * the path and what the schema has, so the author can fix it.
+ */
+import { z } from 'zod';
+
+export const BLOCK_TYPES = [
+	'Stack',
+	'List',
+	'Card',
+	'Header',
+	'Text',
+	'Images',
+	'Stats',
+	'Fields',
+	'Table',
+	'Badge',
+	'Link'
+] as const;
+
+const value = z.string().min(1).max(500);
+const label = z.string().min(1).max(80);
+const pair = z.object({ label, value }).strict();
+
+export type Block =
+	| { type: 'Stack'; direction?: 'column' | 'row'; children: Block[] }
+	| { type: 'List'; items: string; item: Block; empty?: string }
+	| { type: 'Card'; children: Block[] }
+	| {
+			type: 'Header';
+			title: string;
+			subtitle?: string;
+			image?: string;
+			time?: string;
+			link?: string;
+	  }
+	| { type: 'Text'; value: string; tone?: 'default' | 'muted' | 'strong' }
+	| { type: 'Images'; src: string }
+	| { type: 'Stats'; items: { label: string; value: string }[] }
+	| { type: 'Fields'; items: { label: string; value: string }[] }
+	| { type: 'Table'; rows: string; columns: { label: string; value: string }[] }
+	| { type: 'Badge'; value: string }
+	| { type: 'Link'; href: string; label?: string };
+
+export const blockSchema: z.ZodType<Block> = z.lazy(() =>
+	z.discriminatedUnion('type', [
+		z
+			.object({
+				type: z.literal('Stack'),
+				direction: z.enum(['column', 'row']).optional(),
+				children: z.array(blockSchema).min(1).max(30)
+			})
+			.strict(),
+		z
+			.object({
+				type: z.literal('List'),
+				items: value,
+				item: blockSchema,
+				empty: z.string().max(200).optional()
+			})
+			.strict(),
+		z.object({ type: z.literal('Card'), children: z.array(blockSchema).min(1).max(30) }).strict(),
+		z
+			.object({
+				type: z.literal('Header'),
+				title: value,
+				subtitle: value.optional(),
+				image: value.optional(),
+				time: value.optional(),
+				link: value.optional()
+			})
+			.strict(),
+		z
+			.object({
+				type: z.literal('Text'),
+				value,
+				tone: z.enum(['default', 'muted', 'strong']).optional()
+			})
+			.strict(),
+		z.object({ type: z.literal('Images'), src: value }).strict(),
+		z.object({ type: z.literal('Stats'), items: z.array(pair).min(1).max(12) }).strict(),
+		z.object({ type: z.literal('Fields'), items: z.array(pair).min(1).max(40) }).strict(),
+		z
+			.object({ type: z.literal('Table'), rows: value, columns: z.array(pair).min(1).max(12) })
+			.strict(),
+		z.object({ type: z.literal('Badge'), value }).strict(),
+		z.object({ type: z.literal('Link'), href: value, label: value.optional() }).strict()
+	])
+);
+
+// ─── Paths and templates ────────────────────────────────────────────────────────────────
+
+export type Segment = { key: string } | { index: number } | { all: true };
+
+const PATH = /^\$((?:\.[A-Za-z_$][\w$-]*|\[(?:\d+|\*)\])*)$/;
+const PLACEHOLDER = /\{(\$[^{}]*)\}/g;
+
+export function parsePath(path: string): Segment[] | null {
+	const match = PATH.exec(path);
+	if (!match) return null;
+	const segments: Segment[] = [];
+	for (const part of match[1]!.matchAll(/\.([A-Za-z_$][\w$-]*)|\[(\d+|\*)\]/g)) {
+		if (part[1] !== undefined) segments.push({ key: part[1] });
+		else if (part[2] === '*') segments.push({ all: true });
+		else segments.push({ index: Number(part[2]) });
+	}
+	return segments;
+}
+
+/** A value is a path (`$…`), a template (text with `{$…}`) or literal text */
+export type ValueForm =
+	| { kind: 'path'; path: string }
+	| { kind: 'template'; parts: (string | { path: string })[] }
+	| { kind: 'literal'; text: string };
+
+export function valueForm(raw: string): ValueForm {
+	if (raw.startsWith('$')) return { kind: 'path', path: raw };
+	if (!/\{\$[^{}]*\}/.test(raw)) return { kind: 'literal', text: raw };
+	const parts: (string | { path: string })[] = [];
+	let last = 0;
+	for (const match of raw.matchAll(PLACEHOLDER)) {
+		if (match.index > last) parts.push(raw.slice(last, match.index));
+		parts.push({ path: match[1]! });
+		last = match.index + match[0].length;
+	}
+	if (last < raw.length) parts.push(raw.slice(last));
+	return { kind: 'template', parts };
+}
+
+/** Reads a path from data; `[*]` gives an array of what follows it */
+export function readPath(data: unknown, path: string): unknown {
+	const segments = parsePath(path);
+	if (!segments) return undefined;
+	const walk = (current: unknown, at: number): unknown => {
+		if (at === segments.length) return current;
+		if (current === null || current === undefined) return undefined;
+		const segment = segments[at]!;
+		if ('all' in segment) {
+			return Array.isArray(current) ? current.map((item) => walk(item, at + 1)) : undefined;
+		}
+		if ('index' in segment) {
+			return Array.isArray(current) ? walk(current[segment.index], at + 1) : undefined;
+		}
+		return typeof current === 'object' && !Array.isArray(current)
+			? walk((current as Record<string, unknown>)[segment.key], at + 1)
+			: undefined;
+	};
+	return walk(data, 0);
+}
+
+/** A value as text for display (`''` when missing) */
+export function readText(data: unknown, raw: string): string {
+	const form = valueForm(raw);
+	const show = (found: unknown) =>
+		found === null || found === undefined || typeof found === 'object' ? '' : String(found);
+	if (form.kind === 'literal') return form.text;
+	if (form.kind === 'path') return show(readPath(data, form.path));
+	return form.parts
+		.map((part) => (typeof part === 'string' ? part : show(readPath(data, part.path))))
+		.join('');
+}
+
+// ─── Checking a view against the output schema ─────────────────────────────────────────
+
+type Schema = Record<string, unknown>;
+type Kind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object' | 'unknown';
+
+const isObject = (item: unknown): item is Schema =>
+	typeof item === 'object' && item !== null && !Array.isArray(item);
+
+/** The schema without its `null` option (`["string","null"]`, `anyOf: [T, {type: null}]`) */
+function nonNull(schema: Schema): Schema | null {
+	if (Array.isArray(schema.type)) {
+		const types = schema.type.filter((type) => type !== 'null');
+		if (types.length === 1) return { ...schema, type: types[0] };
+		return null;
+	}
+	for (const key of ['anyOf', 'oneOf'] as const) {
+		const options = schema[key];
+		if (Array.isArray(options)) {
+			const rest = options.filter((option) => !(isObject(option) && option.type === 'null'));
+			return rest.length === 1 && isObject(rest[0]) ? nonNull(rest[0]) : null;
+		}
+	}
+	return schema;
+}
+
+function kindOf(schema: Schema | null): Kind {
+	if (!schema) return 'unknown';
+	if (Array.isArray(schema.enum) || 'const' in schema) return 'string';
+	switch (schema.type) {
+		case 'string':
+			return 'string';
+		case 'number':
+		case 'integer':
+			return 'number';
+		case 'boolean':
+		case 'null':
+		case 'array':
+		case 'object':
+			return schema.type;
+		default:
+			return isObject(schema.properties) ? 'object' : 'unknown';
+	}
+}
+
+const describe = (kind: Kind) => (kind === 'unknown' ? 'no declared type' : kind);
+
+type Resolved = { schema: Schema | null; kind: Kind; many: boolean };
+
+/** Follows a path in the schema, or says where it stops */
+function resolve(scope: Schema, path: string): Resolved | string {
+	const segments = parsePath(path);
+	if (!segments) return `"${path}" is not a path (use $, $.field, $.list[0], $.list[*].field).`;
+	let current: Schema | null = scope;
+	let many = false;
+	let walked = '$';
+	for (const segment of segments) {
+		const here: Schema | null = current ? nonNull(current) : null;
+		const kind = kindOf(here);
+		if ('key' in segment) {
+			if (kind !== 'object' || !here) {
+				return `${walked} is ${describe(kind)} in the output schema, so it has no field "${segment.key}".`;
+			}
+			const properties: Schema = isObject(here.properties) ? here.properties : {};
+			const next: unknown = properties[segment.key];
+			if (!isObject(next)) {
+				const known = Object.keys(properties);
+				return `${walked}.${segment.key} is not in the output schema${known.length ? ` (fields of ${walked}: ${known.join(', ')})` : ''}.`;
+			}
+			current = next;
+			walked += `.${segment.key}`;
+		} else {
+			if (kind !== 'array' || !here) {
+				return `${walked} is ${describe(kind)} in the output schema, not an array.`;
+			}
+			current = isObject(here.items) ? here.items : null;
+			if ('all' in segment) {
+				if (many) return `${path}: only one [*] per path.`;
+				many = true;
+				walked += '[*]';
+			} else walked += `[${segment.index}]`;
+		}
+	}
+	const schema = current ? nonNull(current) : null;
+	return { schema, kind: kindOf(schema), many };
+}
+
+const SCALARS: Kind[] = ['string', 'number', 'boolean'];
+
+export type ViewCheck = { ok: true; view: Block } | { ok: false; problems: string[] };
+
+/**
+ * Checks a view: its shape (only known blocks and fields) and its alignment with the output
+ * schema. Returns every problem found, each prefixed with where it is (`view.item.children[1]`).
+ */
+export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
+	const parsed = blockSchema.safeParse(raw);
+	if (!parsed.success) {
+		return {
+			ok: false,
+			problems: parsed.error.issues.slice(0, 20).map((issue) => {
+				const where = [
+					'view',
+					...issue.path.map((p) => (typeof p === 'number' ? `[${p}]` : `.${String(p)}`))
+				]
+					.join('')
+					.replace(/\.\[/g, '[');
+				const message =
+					issue.code === 'invalid_union' && issue.path.at(-1) === 'type'
+						? `unknown block (available: ${BLOCK_TYPES.join(', ')})`
+						: issue.message;
+				return `${where}: ${message}`;
+			})
+		};
+	}
+	if (!isObject(outputSchema)) {
+		return {
+			ok: false,
+			problems: ['A view needs an outputSchema: the view is checked against it.']
+		};
+	}
+
+	const problems: string[] = [];
+	let nodes = 0;
+
+	const scalar = (scope: Schema, raw: string, where: string) => {
+		const form = valueForm(raw);
+		const paths =
+			form.kind === 'path'
+				? [form.path]
+				: form.kind === 'template'
+					? form.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.path]))
+					: [];
+		for (const path of paths) {
+			const found = resolve(scope, path);
+			if (typeof found === 'string') problems.push(`${where}: ${found}`);
+			else if (found.many)
+				problems.push(`${where}: ${path} gives a list; use it in Images, or a List.`);
+			else if (!SCALARS.includes(found.kind)) {
+				problems.push(
+					`${where}: ${path} is ${describe(found.kind)} in the output schema; this field shows text, numbers or booleans.`
+				);
+			}
+		}
+	};
+
+	const list = (scope: Schema, path: string, where: string): Schema | null => {
+		if (!path.startsWith('$')) {
+			problems.push(`${where}: "${path}" must be a path to an array, e.g. $.items.`);
+			return null;
+		}
+		const found = resolve(scope, path);
+		if (typeof found === 'string') {
+			problems.push(`${where}: ${found}`);
+			return null;
+		}
+		if (found.kind !== 'array' || found.many) {
+			problems.push(
+				`${where}: ${path} is ${describe(found.kind)} in the output schema, not an array.`
+			);
+			return null;
+		}
+		const items = found.schema && isObject(found.schema.items) ? found.schema.items : null;
+		if (!items) {
+			problems.push(`${where}: ${path} is an array without "items" in the output schema.`);
+			return null;
+		}
+		return items;
+	};
+
+	const visit = (block: Block, scope: Schema, where: string, depth: number) => {
+		nodes += 1;
+		if (depth > 12) {
+			problems.push(`${where}: nested too deep (at most 12 levels).`);
+			return;
+		}
+		switch (block.type) {
+			case 'Stack':
+			case 'Card':
+				block.children.forEach((child, i) =>
+					visit(child, scope, `${where}.children[${i}]`, depth + 1)
+				);
+				return;
+			case 'List': {
+				const items = list(scope, block.items, `${where}.items`);
+				if (items) visit(block.item, items, `${where}.item`, depth + 1);
+				return;
+			}
+			case 'Table': {
+				const rows = list(scope, block.rows, `${where}.rows`);
+				if (rows)
+					block.columns.forEach((column, i) =>
+						scalar(rows, column.value, `${where}.columns[${i}].value`)
+					);
+				return;
+			}
+			case 'Header':
+				scalar(scope, block.title, `${where}.title`);
+				for (const key of ['subtitle', 'time', 'link'] as const) {
+					const field = block[key];
+					if (field) scalar(scope, field, `${where}.${key}`);
+				}
+				if (block.image) images(scope, block.image, `${where}.image`, false);
+				return;
+			case 'Images':
+				images(scope, block.src, `${where}.src`, true);
+				return;
+			case 'Text':
+			case 'Badge':
+				scalar(scope, block.value, `${where}.value`);
+				return;
+			case 'Link':
+				scalar(scope, block.href, `${where}.href`);
+				if (block.label) scalar(scope, block.label, `${where}.label`);
+				return;
+			case 'Stats':
+			case 'Fields':
+				block.items.forEach((item, i) => scalar(scope, item.value, `${where}.items[${i}].value`));
+				return;
+		}
+	};
+
+	const images = (scope: Schema, raw: string, where: string, allowList: boolean) => {
+		if (!raw.startsWith('$')) {
+			problems.push(
+				`${where}: "${raw}" must be a path to an image URL (string) or a list of them.`
+			);
+			return;
+		}
+		const found = resolve(scope, raw);
+		if (typeof found === 'string') {
+			problems.push(`${where}: ${found}`);
+			return;
+		}
+		const ok =
+			(found.kind === 'string' && (allowList || !found.many)) ||
+			(allowList &&
+				found.kind === 'array' &&
+				!found.many &&
+				kindOf(
+					found.schema && isObject(found.schema.items) ? nonNull(found.schema.items) : null
+				) === 'string');
+		if (!ok) {
+			problems.push(
+				`${where}: ${raw} is ${found.many ? `a list of ${describe(found.kind)}` : describe(found.kind)} in the output schema; it must be an image URL (string)${allowList ? ' or a list of them' : ''}.`
+			);
+		}
+	};
+
+	visit(parsed.data, outputSchema, 'view', 0);
+	if (nodes > 200) problems.push('view: too many blocks (at most 200).');
+	return problems.length ? { ok: false, problems } : { ok: true, view: parsed.data };
+}
+
+/**
+ * Every image URL the view would show for `data`, so the relay can turn them into signed
+ * links through itself (the chat loads images from the relay only).
+ */
+export function viewImages(view: Block, data: unknown): string[] {
+	const found = new Set<string>();
+	const add = (raw: unknown) => {
+		if (typeof raw === 'string') found.add(raw);
+		else if (Array.isArray(raw))
+			for (const item of raw) if (typeof item === 'string') found.add(item);
+	};
+	const visit = (block: Block, scope: unknown) => {
+		switch (block.type) {
+			case 'Stack':
+			case 'Card':
+				for (const child of block.children) visit(child, scope);
+				return;
+			case 'List': {
+				const items = readPath(scope, block.items);
+				if (Array.isArray(items)) for (const item of items.slice(0, 200)) visit(block.item, item);
+				return;
+			}
+			case 'Header':
+				if (block.image) add(readPath(scope, block.image));
+				return;
+			case 'Images':
+				add(readPath(scope, block.src));
+				return;
+			default:
+				return;
+		}
+	};
+	visit(view, data);
+	return [...found];
+}
+
+/** What `plugin_run` sends the chat panel (`structuredContent`) */
+export type ViewPayload = {
+	plugin: { name: string; version: number; title: string };
+	status: 'completed' | 'failed' | 'paused' | 'unavailable';
+	/** null: the plugin declares no view (the panel says so politely) */
+	view: Block | null;
+	data: unknown;
+	/** Image URL in the data → signed URL through the relay; images not listed are not shown */
+	images: Record<string, string>;
+	/** Why there is nothing to show (failed, paused) */
+	message?: string;
+};

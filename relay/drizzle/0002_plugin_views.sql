@@ -1,0 +1,1 @@
+ALTER TABLE `plugin_version` ADD `view` text;

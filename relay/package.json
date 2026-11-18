@@ -10,7 +10,7 @@
 	"scripts": {
 		"dev": "pnpm build:app && vite dev",
 		"build": "pnpm build:app && vite build",
-		"build:app": "vite build --config vite.app.config.ts",
+		"build:app": "vite build --config vite.app.config.ts && vite build --config vite.view.config.ts",
 		"start": "node server.js",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "pnpm build:app && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

@@ -6,6 +6,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { plugin, pluginVersion, type PluginAuthor } from '#lib/server/db/schema/index.ts';
+import { checkView } from '#lib/plugin-view/spec.ts';
 import { compileSchema, type JsonSchema } from './schemas.ts';
 
 export type Plugin = typeof plugin.$inferSelect;
@@ -21,6 +22,8 @@ export type PluginDraft = {
 	hosts: string[];
 	inputSchema: JsonSchema;
 	outputSchema: JsonSchema | null;
+	/** How the result is shown (optional); must match outputSchema */
+	view: Record<string, unknown> | null;
 	code: string;
 	note: string | null;
 };
@@ -58,6 +61,10 @@ export function draftProblems(draft: PluginDraft): string[] {
 	if (draft.outputSchema) {
 		const output = compileSchema(draft.outputSchema, 'outputSchema');
 		if (!output.ok) problems.push(output.error);
+	}
+	if (draft.view) {
+		const view = checkView(draft.view, draft.outputSchema);
+		if (!view.ok) problems.push(...view.problems);
 	}
 	return problems;
 }
@@ -182,6 +189,7 @@ export async function saveVersion(input: {
 			hosts: draft.hosts.map((host) => host.toLowerCase()),
 			inputSchema: draft.inputSchema,
 			outputSchema: draft.outputSchema,
+			view: draft.view,
 			code: draft.code,
 			author: input.author,
 			clientName: input.clientName,

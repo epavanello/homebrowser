@@ -15,6 +15,13 @@
       "when": 1795000989382,
       "tag": "0001_plugins",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795014862906,
+      "tag": "0002_plugin_views",
+      "breakpoints": true
     }
   ]
 }

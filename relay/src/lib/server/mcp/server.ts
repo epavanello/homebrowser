@@ -4,7 +4,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import { brand } from '#lib/brand.ts';
-import { registerLiveApp } from './app.ts';
+import { registerLiveApp, registerPluginView } from './app.ts';
 import type { McpRequestContext } from './endpoint.ts';
 import { scriptsConfigured } from '#lib/server/plugins/service.ts';
 import { pluginCatalog } from '#lib/server/plugins/store.ts';
@@ -51,7 +51,10 @@ export async function createBrowserServer(request: McpRequestContext): Promise<M
 	);
 	registerMachineTools(server, request);
 	registerBrowserTools(server, request);
-	if (plugins) registerPluginTools(server, request);
+	if (plugins) {
+		registerPluginTools(server, request);
+		registerPluginView(server);
+	}
 	registerLiveApp(server);
 	return server;
 }

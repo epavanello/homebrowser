@@ -209,6 +209,17 @@
 			</Section>
 		{/if}
 
+		<Section
+			title="View"
+			description={shown.view
+				? 'How plugin_run shows the result in the chat: blocks bound to the output, checked against its schema when saved.'
+				: 'None: the result is only returned to the agent. A view is optional.'}
+		>
+			{#if shown.view}
+				<CodeBlock code={shown.view} html={shown.viewHtml} label="View" size="auto" />
+			{/if}
+		</Section>
+
 		<Section title="Versions" variant="flush">
 			<ItemList
 				variant="inset"

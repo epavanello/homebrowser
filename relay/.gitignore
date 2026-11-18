@@ -7,3 +7,4 @@ node_modules
 !.env.example
 *.db
 vite.config.*.timestamp-*
+/src/lib/server/mcp/view.generated.html

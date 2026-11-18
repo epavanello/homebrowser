@@ -26,7 +26,9 @@ import {
 	saveVersion,
 	type Plugin
 } from '#lib/server/plugins/store.ts';
-import { LIVE_APP_URI } from './app.ts';
+import { blockSchema, viewImages, type ViewPayload } from '#lib/plugin-view/spec.ts';
+import { signImages } from '#lib/server/plugins/media.ts';
+import { LIVE_APP_URI, PLUGIN_VIEW_URI } from './app.ts';
 import type { McpRequestContext } from './endpoint.ts';
 
 const WAIT_MS = 45_000;
@@ -46,6 +48,9 @@ export const API_SUMMARY = `The script is the body of an async TypeScript functi
 - reads: count(), innerText(), textContent(), allInnerTexts(), getAttribute(name), isVisible(), ariaSnapshot()
 - JSON APIs: const r = await page.waitForResponse('**/api/path*'); const data = await r.json(); (glob, RegExp or (r) => boolean on r.url()/r.status(); responses are recorded from the start of the run, each returned once: scroll, e.g. lastItem.scrollIntoViewIfNeeded(), then wait again to paginate). page.responses() lists what was recorded so far (url, method, status): use it to discover a site's API.
 Not available: evaluate, content, route, request, cookies, headers, frames, fetch, imports. Only fetch/XHR responses of the declared hosts are recorded, never sign-in or token endpoints. Navigation is limited to the declared hosts. Actions that pay, buy, book, send or delete pause the run for the owner's approval (script_resume). Keep scripts deterministic (no Date.now()/Math.random() decisions) so a paused run can resume.`;
+
+/** The view blocks in a few lines (plugin_save) */
+export const VIEW_SUMMARY = `Blocks: Stack {children, direction?: "column"|"row"}, List {items: "$.path to array", item: block, empty?}, Card {children}, Header {title, subtitle?, image?, time?, link?}, Text {value, tone?: "default"|"muted"|"strong"}, Images {src: path to an image URL or a list of them, e.g. "$.media[*].url"}, Stats {items: [{label, value}]}, Fields {items: [{label, value}]}, Table {rows: "$.path to array", columns: [{label, value}]}, Badge {value}, Link {href, label?}. Values: a path ("$.author.name"; inside List.item and Table columns "$" is the current element), a template ("@{$.author.handle}") or literal text. Images show only from the plugin's hosts (add the image CDN to hosts, e.g. twimg.com). Example: {"type":"List","items":"$.items","item":{"type":"Card","children":[{"type":"Header","title":"$.author.name","subtitle":"@{$.author.handle}","time":"$.createdAt","link":"$.url"},{"type":"Text","value":"$.text"},{"type":"Images","src":"$.media[*].url"}]}}`;
 
 /** Plugin runs remember which plugin a paused execution belongs to */
 const holder = globalThis as typeof globalThis & {
@@ -232,6 +237,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					`Input type: ${schemaToType(chosen.inputSchema)}`,
 					`Input schema: ${JSON.stringify(chosen.inputSchema)}`,
 					`Output schema: ${chosen.outputSchema ? JSON.stringify(chosen.outputSchema) : '(none declared)'}`,
+					`View: ${chosen.view ? JSON.stringify(chosen.view) : '(none: results are not shown as a card in the chat)'}`,
 					row.lastRunAt
 						? `Last run: ${row.lastRunAt.toISOString()}${row.lastError ? `, failed: ${row.lastError}` : ', ok'} (${row.runCount} runs, ${row.failCount} failed)`
 						: 'Never run.',
@@ -258,7 +264,8 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				name: z.string().min(1).max(64),
 				input: z.record(z.string(), z.unknown()).optional().describe('Input object (default {})')
 			}),
-			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+			_meta: { ui: { resourceUri: PLUGIN_VIEW_URI }, 'ui/resourceUri': PLUGIN_VIEW_URI }
 		},
 		async ({ name, input }) =>
 			onMachine(async (machine) => {
@@ -299,10 +306,37 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					row.activeVersion === null
 						? `\n(Ran draft v${version.version}: the owner has not reviewed this plugin yet.)`
 						: '';
+				// The chat panel (MCP App) draws the plugin's view of the result, if it declares one
+				const view = version.view ? blockSchema.safeParse(version.view) : null;
+				const data = outcome.status === 'completed' && !error ? outcome.result : null;
+				const payload: ViewPayload = {
+					plugin: { name, version: version.version, title: version.title },
+					status:
+						outcome.status === 'completed'
+							? error
+								? 'failed'
+								: 'completed'
+							: outcome.status === 'paused'
+								? 'paused'
+								: outcome.status === 'failed'
+									? 'failed'
+									: 'unavailable',
+					view: view?.success ? view.data : null,
+					data,
+					images:
+						view?.success && data !== null
+							? signImages(viewImages(view.data, data), version.hosts)
+							: {},
+					...(error ? { message: error.split('\n')[0] } : {}),
+					...(outcome.status === 'paused' ? { message: "Waiting for the owner's approval." } : {})
+				};
 				const [first, ...rest] = result.content;
-				return first?.type === 'text'
-					? { ...result, content: [{ ...first, text: first.text + draft }, ...rest] }
-					: result;
+				return {
+					...(first?.type === 'text'
+						? { ...result, content: [{ ...first, text: first.text + draft }, ...rest] }
+						: result),
+					structuredContent: payload
+				};
 			})
 	);
 
@@ -412,6 +446,12 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 						'JSON Schema of the returned value (recommended: results are checked against it)'
 					),
 				code: z.string().min(1).max(64_000).describe('The script (same as script_run)'),
+				view: z
+					.record(z.string(), z.unknown())
+					.optional()
+					.describe(
+						`Optional: how the result is shown to the owner in the chat, as blocks bound to the result (no code). Needs outputSchema; every path is checked against it. ${VIEW_SUMMARY}`
+					),
 				note: z.string().max(500).optional().describe('What changed in this version')
 			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
@@ -424,6 +464,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				hosts: args.hosts,
 				inputSchema: args.inputSchema,
 				outputSchema: args.outputSchema ?? null,
+				view: args.view ?? null,
 				code: args.code,
 				note: args.note ?? null
 			};

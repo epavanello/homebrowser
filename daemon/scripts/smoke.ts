@@ -613,7 +613,7 @@ async function pluginFlows(origin: string) {
 	);
 	step('navigation outside the declared hosts is refused by the daemon');
 
-	const saved = await callText('plugin_save', {
+	const feedPlugin = {
 		name: 'fixture.feed',
 		title: 'Latest posts of the fixture feed',
 		description: 'Reads the feed through its JSON API; count = how many posts.',
@@ -622,8 +622,56 @@ async function pluginFlows(origin: string) {
 			type: 'object',
 			properties: { count: { type: 'integer', minimum: 1, maximum: 6, default: 3 } }
 		},
-		outputSchema: { type: 'object', required: ['items'] },
+		outputSchema: {
+			type: 'object',
+			required: ['items'],
+			properties: {
+				items: {
+					type: 'array',
+					items: {
+						type: 'object',
+						properties: { id: { type: 'string' }, text: { type: 'string' } }
+					}
+				},
+				texts: { type: 'array', items: { type: 'string' } },
+				title: { type: 'string' },
+				url: { type: 'string' }
+			}
+		},
 		code: feedScript
+	};
+	// A view that does not match the output schema is refused, saying where and why
+	const misfit = await callText('plugin_save', {
+		...feedPlugin,
+		view: { type: 'List', items: '$.posts', item: { type: 'Text', value: '$.body' } }
+	});
+	assert(
+		misfit.isError &&
+			misfit.text.includes(
+				'view.items: $.posts is not in the output schema (fields of $: items, texts, title, url).'
+			),
+		`a misaligned view is refused with a clear error: ${misfit.text}`
+	);
+	step('a view not matching the output schema is refused, naming the path and the fields');
+	const saved = await callText('plugin_save', {
+		...feedPlugin,
+		view: {
+			type: 'Stack',
+			children: [
+				{ type: 'Header', title: '$.title', subtitle: '$.url', link: '$.url' },
+				{
+					type: 'List',
+					items: '$.items',
+					item: {
+						type: 'Card',
+						children: [
+							{ type: 'Text', value: '$.text', tone: 'strong' },
+							{ type: 'Badge', value: 'id {$.id}' }
+						]
+					}
+				}
+			]
+		}
 	});
 	assert(saved.text.includes('Saved fixture.feed v1 (new plugin)'), `plugin saved: ${saved.text}`);
 	const found = await callText('plugin_search', { query: 'feed' });
@@ -640,7 +688,27 @@ async function pluginFlows(origin: string) {
 		!viaPlugin.isError && viaResult?.items.length === 3,
 		`plugin_run with the schema default (3): ${viaPlugin.text.slice(0, 800)}`
 	);
+	const structured = await rpc('tools/call', {
+		name: 'plugin_run',
+		arguments: { name: 'fixture.feed' }
+	});
+	assert(
+		structured.structuredContent?.status === 'completed' &&
+			structured.structuredContent.view?.type === 'Stack' &&
+			structured.structuredContent.data?.items?.length === 3,
+		`plugin_run hands its view and data to the chat panel: ${JSON.stringify(structured.structuredContent).slice(0, 300)}`
+	);
+	const toolList = (await rpc('tools/list')).tools as {
+		name: string;
+		_meta?: { ui?: { resourceUri?: string } };
+	}[];
+	assert(
+		toolList.find((tool) => tool.name === 'plugin_run')?._meta?.ui?.resourceUri ===
+			'ui://homebrowser/plugin-view.html',
+		'plugin_run links the plugin view panel'
+	);
 	step('plugin_save → plugin_search → plugin_describe → plugin_run (input validated, defaults)');
+	if (process.env.HOST_URL) await pluginViewFlows(process.env.HOST_URL);
 
 	// Agents learn about saved plugins up front (instructions) and when they open the site
 	const again = await rpc('initialize', {
@@ -691,6 +759,35 @@ async function pluginFlows(origin: string) {
 	const active = await callText('plugin_search', { query: 'feed' });
 	assert(active.text.includes('fixture.feed [active v1]'), `activated on the site: ${active.text}`);
 	step('owner activated v1 on the relay site');
+}
+
+/** The plugin result panel (MCP App) in the test host: the view drawn from the real result */
+async function pluginViewFlows(hostUrl: string) {
+	const hostPage = await context.newPage();
+	hostPage.setDefaultTimeout(90_000);
+	await hostPage.route(`${RELAY}/mcp`, async (route) => {
+		const cors = {
+			'Access-Control-Allow-Origin': '*',
+			'Access-Control-Allow-Headers': '*',
+			'Access-Control-Allow-Methods': 'POST, OPTIONS'
+		};
+		if (route.request().method() === 'OPTIONS')
+			return route.fulfill({ status: 204, headers: cors });
+		const { origin: _origin, ...headers } = route.request().headers();
+		const response = await route.fetch({ headers });
+		return route.fulfill({ response, headers: { ...response.headers(), ...cors } });
+	});
+	const args = encodeURIComponent(JSON.stringify({ name: 'fixture.feed', input: { count: 3 } }));
+	await hostPage.goto(
+		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=plugin_run&resource=${encodeURIComponent('ui://homebrowser/plugin-view.html')}&args=${args}`
+	);
+	const panel = hostPage.frameLocator('#app');
+	await panel.getByText('Post 3').waitFor();
+	assert((await panel.locator('article').count()) === 3, 'one card per post');
+	await panel.getByText('Latest posts of the fixture feed').first().waitFor();
+	if (SHOTS) await hostPage.screenshot({ path: `${SHOTS}/plugin-view.png`, fullPage: true });
+	step('plugin view panel: the result drawn as cards in the chat (MCP App)');
+	await hostPage.close();
 }
 
 // The chat panel (MCP App) in a test host, like Claude renders it

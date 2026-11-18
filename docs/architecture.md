@@ -181,6 +181,19 @@ and deletes them under _Plugins_ on the relay.
   (its latest draft runs, flagged as such). The owner's own edits are active at once. Input and
   output are JSON Schema: input is validated (defaults applied) and typed for the script; the
   result is checked against the output schema.
+- **Views (optional): the result as cards in the chat.** A plugin may declare a `view`: a tree
+  of a few standard blocks (Stack, List, Card, Header, Text, Images, Stats, Fields, Table, Badge,
+  Link) bound to fields of the result by paths (`$.author.name`, `@{$.handle}`,
+  `$.media[*].url`). `plugin_run` links a second MCP App (`ui://homebrowser/plugin-view.html`,
+  built from `src/view/`) and returns `{ view, data }` as `structuredContent`; the panel draws
+  it with the app's components and theme. A plugin without a view gets a short notice there.
+  The view is data, not code: no plugin author runs anything in the owner's chat. It is checked
+  strictly when saved (`#lib/plugin-view/spec.ts`): only known blocks and fields, and every path
+  must exist in the output schema with a type the block can show; otherwise `plugin_save` fails
+  with the path, the problem and the fields that do exist. Results are checked against the
+  output schema at every run, so a view always meets data of the shape it was checked against.
+  Images are loaded from the relay only (`/plugin-media`, signed links for https URLs on the
+  plugin's hosts): the panel contacts no third party and cannot be used to send data out.
 - **Why not plain Playwright code in the daemon**: a script holding the real `page` could read
   password fields, cookies and tokens, click "Pay" without the guard, and a compromised relay
   could run code on the owner's machine. **Why not a separate interpreter in the daemon**

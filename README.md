@@ -56,7 +56,9 @@ Two parts in one repo:
   `plugin_save` (JSON Schema input and output), find and run them with `plugin_search` /
   `plugin_run`. Scripts run in a sandbox next to the relay; the daemon runs each call through
   the guard and the redaction, in a tab of its own, only on the declared hosts. You review,
-  activate, edit and delete versions under _Plugins_. See
+  activate, edit and delete versions under _Plugins_. A plugin can also declare a **view**
+  (standard blocks bound to its output, checked against the output schema), and `plugin_run`
+  then shows the result as cards in the chat (MCP App). See
   [architecture §10](docs/architecture.md#10-plugins-scripts-in-a-sandbox-operations-in-the-daemon).
 - **The guard decides, not the model** (`daemon/src/guard.ts`). Clicks that pay, buy, book or
   place an order, buttons with an amount, and anything inside payment-provider domains or iframes

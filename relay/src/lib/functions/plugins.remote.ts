@@ -82,6 +82,10 @@ export const getPlugin = query(
 				outputSchemaHtml: shown.outputSchema
 					? await highlight(JSON.stringify(shown.outputSchema, null, 2), 'json').catch(() => null)
 					: null,
+				view: shown.view ? JSON.stringify(shown.view, null, 2) : null,
+				viewHtml: shown.view
+					? await highlight(JSON.stringify(shown.view, null, 2), 'json').catch(() => null)
+					: null,
 				code: shown.code,
 				codeHtml: await highlight(shown.code, 'typescript').catch(() => null),
 				author: shown.author,
@@ -164,6 +168,7 @@ export const editPlugin = command(
 			hosts: base.hosts,
 			inputSchema: base.inputSchema,
 			outputSchema: base.outputSchema,
+			view: base.view,
 			code: input.code,
 			note: input.note?.trim() || `Edited by the owner from v${base.version}`
 		};

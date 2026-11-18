@@ -5,10 +5,9 @@
 		ActivityList,
 		Boundary,
 		Callout,
-		CopyButton,
+		ConnectSteps,
 		FormField,
 		MachineCard,
-		Mono,
 		Page,
 		RemoteForm,
 		Section,
@@ -24,7 +23,7 @@
 <Page
 	variant="detail"
 	title="Machines"
-	description="Your home browsers. Each MCP client works on one of them; you choose which when you connect it."
+	description="The computers that run your browser. Each MCP client works on one of them; you choose which when you connect it."
 >
 	{#snippet actions()}
 		<Button icon={Plus} onclick={() => ((adding = true), (created = null))}>Add machine</Button>
@@ -36,7 +35,7 @@
 		{:else if adding || overview.machines.length === 0}
 			<Section
 				title="Add a machine"
-				description="A Raspberry Pi at home, a Mac at the office: any computer that runs the daemon."
+				description="Any computer that runs the daemon. Name it so you recognise it."
 			>
 				<RemoteForm
 					form={createMachine}
@@ -47,12 +46,7 @@
 						adding = false;
 					}}
 				>
-					<FormField
-						field={createMachine.fields.name}
-						type="text"
-						label="Name"
-						placeholder="Raspberry Pi di casa"
-					/>
+					<FormField field={createMachine.fields.name} type="text" label="Name" />
 				</RemoteForm>
 			</Section>
 		{/if}
@@ -104,30 +98,10 @@
 		{/if}
 
 		<Section
-			title="Connect Claude"
-			description="Add the relay as a custom connector; when it asks, sign in and pick the machine."
+			title="Connect a client"
+			description="Add this relay as a custom connector; when it asks, sign in and pick the machine."
 		>
-			<div class="flex flex-col gap-3 text-sm">
-				<div class="flex items-center gap-2">
-					<Mono value={overview.mcpUrl} />
-					<CopyButton value={overview.mcpUrl} label="Copy MCP URL" />
-				</div>
-				<ol class="flex list-decimal flex-col gap-1 pl-5 text-muted-foreground">
-					<li>
-						Claude (web, desktop, mobile): Settings → Connectors → Add custom connector → paste the
-						URL → Connect.
-					</li>
-					<li>
-						Claude Code: <Mono
-							value={`claude mcp add --transport http homebrowser ${overview.mcpUrl}`}
-						/>, then
-						<Mono value="/mcp" /> to sign in.
-					</li>
-					<li>
-						Each client starts on the machine you choose; ask it to switch (“use the office Mac”).
-					</li>
-				</ol>
-			</div>
+			<ConnectSteps mcpUrl={overview.mcpUrl} />
 		</Section>
 
 		<Section title="Recent activity" variant="flush">

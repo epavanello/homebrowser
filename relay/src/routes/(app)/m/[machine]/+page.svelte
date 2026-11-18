@@ -8,6 +8,7 @@
 	import {
 		Boundary,
 		ConfirmDialog,
+		InlineForm,
 		KeyValueList,
 		Page,
 		Section,
@@ -15,7 +16,6 @@
 		TokenReveal
 	} from '#lib/components/app/index.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { attempt } from '#lib/core/attempt.ts';
 	import {
 		deleteMachine,
@@ -28,7 +28,6 @@
 	let token = $state<string | null>(null);
 	let confirmRotate = $state(false);
 	let confirmDelete = $state(false);
-	let newName = $state('');
 
 	const rotate = (id: string) =>
 		attempt(
@@ -40,9 +39,9 @@
 			deleteMachine(id).then(() => goto(resolve('/(app)/machines'))),
 			'Machine deleted'
 		);
-	const rename = (id: string) =>
+	const rename = (id: string, name: string) =>
 		attempt(
-			renameMachine({ id, name: newName }).then((result) =>
+			renameMachine({ id, name }).then((result) =>
 				goto(resolve('/(app)/m/[machine]', { machine: result.slug }), { replaceState: true })
 			),
 			'Renamed'
@@ -54,7 +53,7 @@
 	<Page
 		variant="detail"
 		title={machine.name}
-		description="One home browser: its daemon dials out to this relay with the machine token."
+		description="Its daemon dials out to this relay with the machine token."
 		back={{ href: resolve('/(app)/machines'), label: 'Machines' }}
 	>
 		{#snippet meta()}<StatusBadge status={machine.online ? 'online' : 'offline'} />{/snippet}
@@ -89,13 +88,7 @@
 			title="Daemon setup"
 			description="On the machine, in the homebrowser folder: a .env with these lines."
 		>
-			<KeyValueList
-				items={[
-					{ label: 'RELAY_URL', value: machine.relayUrl, type: 'mono', copy: true },
-					{ label: 'DAEMON_TOKEN', value: 'shown once when created or rotated' }
-				]}
-			/>
-			<div class="mt-3">
+			{#snippet actions()}
 				<Button
 					variant="outline"
 					size="sm"
@@ -104,14 +97,23 @@
 				>
 					New token
 				</Button>
-			</div>
+			{/snippet}
+			<KeyValueList
+				items={[
+					{ label: 'RELAY_URL', value: machine.relayUrl, type: 'mono', copy: true },
+					{ label: 'DAEMON_TOKEN', value: 'shown once when created or rotated' }
+				]}
+			/>
 		</Section>
 
 		<Section title="Name">
-			<form class="flex gap-2" onsubmit={(event) => (event.preventDefault(), rename(machine.id))}>
-				<Input bind:value={newName} placeholder={machine.name} maxlength={60} class="max-w-sm" />
-				<Button type="submit" variant="outline" disabled={!newName.trim()}>Rename</Button>
-			</form>
+			<InlineForm
+				label="New name"
+				submitLabel="Rename"
+				placeholder={machine.name}
+				maxlength={60}
+				onSubmit={(name) => rename(machine.id, name)}
+			/>
 		</Section>
 
 		<Section
@@ -119,16 +121,9 @@
 			tone="danger"
 			description="Disconnects its daemon and forgets its approvals and handoffs. The browser profile on the machine is not touched."
 		>
-			<div>
-				<Button
-					variant="destructive"
-					size="sm"
-					icon={Trash2}
-					onclick={() => (confirmDelete = true)}
-				>
-					Delete {machine.name}
-				</Button>
-			</div>
+			<Button variant="destructive" size="sm" icon={Trash2} onclick={() => (confirmDelete = true)}>
+				Delete {machine.name}
+			</Button>
 		</Section>
 
 		<ConfirmDialog

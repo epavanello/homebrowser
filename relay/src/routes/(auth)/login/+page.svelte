@@ -19,9 +19,8 @@
 	}
 </script>
 
-<AuthHeading title="Sign in">Your home browser, your relay: only you can sign in.</AuthHeading>
-<Button class="w-full" icon={KeyRound} onclick={signInWithPasskey}>Sign in with a passkey</Button>
-<div class="mt-5"></div>
+<AuthHeading title="Sign in">Your relay, your machines: only you can sign in.</AuthHeading>
+<Button icon={KeyRound} onclick={signInWithPasskey}>Sign in with a passkey</Button>
 <Disclosure title="No passkey here? Use the owner key">
 	<RemoteForm form={ownerKeySignIn} submitLabel="Sign in with the owner key" submit="block">
 		<input {...ownerKeySignIn.fields.redirectTo.as('hidden', data.redirectTo)} />

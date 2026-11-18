@@ -1,5 +1,5 @@
 /**
- * The `/mcp` HTTP pipeline (from Toolkien, trimmed to one owner):
+ * The `/mcp` HTTP pipeline (one owner):
  * 1. POST only (stateless server: GET/DELETE answer 405).
  * 2. Origin validation (DNS rebinding): a browser `Origin` must be ours.
  * 3. Rate limit per IP, before any token work.

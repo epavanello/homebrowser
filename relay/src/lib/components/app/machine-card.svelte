@@ -5,7 +5,7 @@
 	import RelativeTime from './relative-time.svelte';
 	import StatusBadge from './status-badge.svelte';
 
-	/** One home browser in the Machines list: status, what it shows, what waits for the owner */
+	/** One machine in the Machines list: status, what it shows, what waits for the owner */
 	type Props = {
 		name: string;
 		slug: string;

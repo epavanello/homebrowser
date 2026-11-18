@@ -33,7 +33,7 @@ COPY daemon/docker/chrome-policy.json /etc/opt/chrome/policies/managed/homebrows
 COPY daemon/docker/chrome-policy.json /etc/chromium/policies/managed/homebrowser.json
 
 WORKDIR /app
-ENV NODE_ENV=production PROFILE_DIR=/data/profile TZ=Europe/Rome
+ENV NODE_ENV=production PROFILE_DIR=/data/profile TZ=UTC
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/daemon/node_modules ./daemon/node_modules
 COPY --from=deps /app/protocol ./protocol

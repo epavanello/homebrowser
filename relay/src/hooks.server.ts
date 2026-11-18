@@ -12,6 +12,7 @@ import { auth } from '#lib/server/auth.ts';
 // Registers the WebSocket upgrade handler (`server.js` and the dev plugin call it)
 import '#lib/server/hub/index.ts';
 import { isBearerOnlyPath, isCrossSiteFormRequest, securityHeaders } from '#lib/server/security.ts';
+import { isIndexable } from '#lib/server/seo.ts';
 
 export const init: ServerInit = () => {
 	if (building) return;
@@ -21,7 +22,7 @@ export const init: ServerInit = () => {
 
 const headers = securityHeaders({ production: !dev });
 
-/** The live panel page is the only one meant to be framed... by nobody: it opens in a tab */
+/** Security headers on every response; only the public landing may be indexed */
 const handleSecurity: Handle = async ({ event, resolve }) => {
 	if (isCrossSiteFormRequest(event.request, event.url)) {
 		return new Response('Cross-site form submissions are not allowed', { status: 403 });
@@ -30,7 +31,7 @@ const handleSecurity: Handle = async ({ event, resolve }) => {
 	for (const [name, value] of Object.entries(headers)) {
 		if (!response.headers.has(name)) response.headers.set(name, value);
 	}
-	if (!response.headers.has('X-Robots-Tag'))
+	if (!isIndexable(event.url.pathname) && !response.headers.has('X-Robots-Tag'))
 		response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 	return response;
 };

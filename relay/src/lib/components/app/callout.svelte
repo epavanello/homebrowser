@@ -41,14 +41,14 @@
 	import RelativeTime from './relative-time.svelte';
 
 	/**
-	 * A page-level notice (passkey required, workspace scheduled for deletion, suspended…) with an
+	 * A page-level notice (welcome, a machine waiting for the owner…) with an
 	 * optional action on the right.
 	 */
 	type Props = {
 		title: string;
 		description?: string;
 		tone?: CalloutTone;
-		/** When it happened or will happen, after the title: `Platform paused · since 2 h ago` */
+		/** When it happened or will happen, after the title: `Paused · since 2 h ago` */
 		time?: { label?: string; value: Date | string | number };
 		action?: Snippet;
 		children?: Snippet;

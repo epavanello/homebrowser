@@ -1,5 +1,5 @@
 /**
- * The home browser: one persistent Chrome profile, headful on a virtual display (Xvfb), driven
+ * The browser: one persistent Chrome profile, headful on a virtual display (Xvfb), driven
  * through patchright (Playwright with the automation leaks patched: no `Runtime.enable`, no
  * `navigator.webdriver`, isolated evaluation worlds).
  *
@@ -152,7 +152,7 @@ export class HomeBrowser {
 		);
 		this.#xvfb.on('error', () => {
 			console.error(
-				'[xvfb] not found. Install it (Debian/Raspberry Pi OS: sudo apt install xvfb) or set DISPLAY.'
+				'[xvfb] not found. Install it (Debian/Ubuntu: sudo apt install xvfb) or set DISPLAY.'
 			);
 			process.exit(1);
 		});

@@ -1,53 +1,27 @@
 /**
  * Semantic tones shared by every status-like display. Pages pass raw domain values
- * (`completed`, `pending_auth`, …); the mapping to colors lives here, once.
+ * (`approved`, `offline`, …); the mapping to colors lives here, once.
  */
 export type Tone = 'success' | 'pending' | 'error' | 'neutral';
 
 const TONES: Record<string, Tone> = {
-	// executions / calls / approvals / audit outcomes
-	completed: 'success',
-	success: 'success',
-	approved: 'success',
-	running: 'pending',
-	paused: 'pending',
+	// approvals
 	pending: 'pending',
-	awaiting_approval: 'pending',
-	failed: 'error',
-	failure: 'error',
+	approved: 'success',
 	rejected: 'error',
-	denied: 'error',
-	blocked: 'error',
-	cancelled: 'neutral',
+	failed: 'error',
 	expired: 'neutral',
-	// connectors
-	active: 'success',
-	pending_auth: 'pending',
-	error: 'error',
-	disabled: 'neutral',
-	suspended: 'error',
-	// connector auth (per viewer) and directory verification
-	connected: 'success',
-	not_connected: 'pending',
-	not_required: 'neutral',
-	verified: 'success',
-	community: 'neutral',
-	unverified: 'pending',
-	official: 'success',
-	tested: 'success',
-	documented: 'success',
-	'needs-review': 'pending',
-	// home browser, handoffs, activity outcomes
-	online: 'success',
-	offline: 'error',
+	cancelled: 'neutral',
+	// handoffs
 	open: 'pending',
 	done: 'success',
+	// machines
+	online: 'success',
+	offline: 'error',
+	// activity outcomes
 	ok: 'success',
-	// members (passkey), invite links, kill switches
-	missing: 'pending',
-	used: 'neutral',
-	revoked: 'neutral',
-	released: 'neutral'
+	error: 'error',
+	blocked: 'error'
 };
 
 export const toneFor = (status: string): Tone => TONES[status] ?? 'neutral';

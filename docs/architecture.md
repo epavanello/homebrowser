@@ -1,134 +1,136 @@
-# Architettura e decisioni
+# Architecture and decisions
 
-Le scelte del brief erano proposte, non vincoli. Qui cosa ho tenuto, cosa ho cambiato e perché.
+The design choices behind Homebrowser, and the alternatives that were considered.
 
-## 1. Canale relay ↔ Pi: WebSocket in uscita dal Pi (non Tailscale)
+## 1. Relay ↔ daemon channel: outbound WebSocket, not Tailscale
 
-**Scelta**: il demone apre una WSS verso `wss://<relay>/daemon` con `Authorization: Bearer
-<token della macchina>` e la tiene aperta (ping ogni 20 s, riconnessione con backoff). Il token
-(`hb_…`, 32 byte casuali) è salvato solo come SHA-256 e dice al relay quale macchina è.
+**Choice**: the daemon opens a WSS connection to `wss://<relay>/daemon` with
+`Authorization: Bearer <machine token>` and keeps it open (ping every 20 s, reconnect with
+backoff). The token (`hb_…`, 32 random bytes) is stored only as a SHA-256 hash and tells the
+relay which machine is connecting.
 
-**Perché non Tailscale** (resta possibile, vedi sotto):
+**Why not Tailscale** (it remains possible, see below):
 
-- Su Coolify un container con Tailscale richiede `NET_ADMIN`/`/dev/net/tun` o la modalità
-  userspace con proxy SOCKS, una auth key da ruotare e ACL da mantenere: tre pezzi in più per
-  ottenere una cosa che la WSS dà già (canale cifrato, iniziato da casa, nessuna porta aperta).
-- Con la WSS il relay non ha **nessuna** rotta verso la tua rete: anche se il relay venisse
-  compromesso, potrebbe solo parlare il protocollo del demone (che espone azioni di browser, non
-  una rete). Con Tailscale il relay sarebbe un nodo della tua tailnet.
-- Un solo segreto per macchina (`DAEMON_TOKEN`), creato nella UI e rigenerabile.
-- Lo screencast passa comunque dal relay (che è dove arrivano i viewer): la latenza è la stessa.
+- On Coolify, a container with Tailscale needs `NET_ADMIN` and `/dev/net/tun`, or userspace mode
+  with a SOCKS proxy, plus an auth key to rotate and ACLs to maintain. That is three extra pieces
+  for what WSS already gives: an encrypted channel, opened from your side, with no open port.
+- With WSS the relay has **no** route into your network. Even a compromised relay can only speak
+  the daemon protocol, which exposes browser actions, not a network. With Tailscale the relay
+  would be a node on your tailnet.
+- One secret per machine (`DAEMON_TOKEN`), created in the UI and regenerable.
+- The screencast goes through the relay anyway, because that is where viewers connect, so latency
+  is the same.
 
-**Quando preferire Tailscale**: se vuoi raggiungere il Pi anche per altro, o un giorno vuoi un
-viewer che si collega diretto al Pi in LAN. Il protocollo è lo stesso: basterebbe far dialogare il
-relay verso `ws://pi:porta` invece di accettare la connessione.
+**When Tailscale is the better fit**: if you want to reach the machine for other purposes too, or
+want a viewer that connects directly to the machine on the LAN. The protocol would not change: the
+relay would dial `ws://<machine>:<port>` instead of accepting the connection.
 
-## 2. Browser: Google Chrome "vero" + patchright, headful su Xvfb
+## 2. Browser: real Google Chrome + patchright, headful on Xvfb
 
-- **Google Chrome stable** (esiste per Linux arm64): impronta più comune possibile (codec, brand
-  "Google Chrome", Widevine). Fallback automatico a Chromium dove Chrome non c'è.
-- **patchright** (fork di Playwright che toglie i segnali di automazione: niente
-  `Runtime.enable`, niente `navigator.webdriver`, valutazioni in mondi isolati). Lo uso con
-  `launchPersistentContext` (profilo su volume) e `viewport: null` (la finestra *è* il viewport,
-  nessuna emulazione incoerente), `--kiosk` su Xvfb.
-- **Snapshot per l'agente**: `page.ariaSnapshot({ mode: 'ai' })` di Playwright 1.6x, con ref
-  stabili (`e12`, `f1e3` negli iframe) risolti da `page.getByRef()`: è lo stesso formato del
-  server MCP ufficiale di Playwright, quello su cui i modelli lavorano meglio.
-- **Camoufox**: scartato come default perché è Firefox (protocollo Juggler, niente CDP ⇒ niente
-  `Page.startScreencast` né `Input.dispatch*`), e la vista live è il cuore del progetto.
-- **Lightpanda**: non incluso. Per "letture veloci" c'è già `browser_read` sullo stesso browser,
-  che conserva cookie e IP; un secondo motore raddoppierebbe la superficie per un guadagno
-  piccolo sul Pi. Facile da aggiungere come tool separato se servirà.
-- **Policy gestite di Chrome** (`daemon/docker/chrome-policy.json`): niente salvataggio
-  password e carte, niente sync, niente download. Nota: *non* si può disattivare DevTools
-  (`DeveloperToolsAvailability`) perché blocca anche il canale CDP del demone — trovato in test.
+- **Google Chrome stable** (available for Linux arm64 too): the most common fingerprint (codecs,
+  "Google Chrome" brand, Widevine). Falls back to Chromium where Chrome is not installed.
+- **patchright**, a Playwright fork that removes automation signals (no `Runtime.enable`, no
+  `navigator.webdriver`, evaluation in isolated worlds). Used with `launchPersistentContext`
+  (persistent profile) and `viewport: null`, so the window _is_ the viewport and there is no
+  inconsistent emulation. On Xvfb it runs with `--kiosk`.
+- **Agent snapshots**: Playwright's `page.ariaSnapshot({ mode: 'ai' })`, with stable refs (`e12`,
+  `f1e3` inside iframes) resolved by `page.getByRef()`. This is the same format as the official
+  Playwright MCP server, which models handle well.
+- **Camoufox**: rejected as the default because it is Firefox (Juggler protocol, no CDP, so no
+  `Page.startScreencast` and no `Input.dispatch*`), and the live view is central to the project.
+- **Lightpanda**: not included. `browser_read` already covers fast reads on the same browser,
+  keeping cookies and IP. A second engine would double the attack surface for a small gain. It
+  can be added later as a separate tool.
+- **Managed Chrome policies** (`daemon/docker/chrome-policy.json`): no saved passwords or cards,
+  no sync, no downloads. DevTools cannot be disabled (`DeveloperToolsAvailability`): that also
+  blocks the daemon's CDP channel.
 
-## 3. Vista live: CDP screencast → WebSocket → canvas
+## 3. Live view: CDP screencast → WebSocket → canvas
 
-- `Page.startScreencast` (JPEG, solo quando la pagina ridisegna) **solo mentre qualcuno guarda**.
-- Controllo di flusso a due livelli: il demone fa `screencastFrameAck` solo quando il socket verso
-  il relay si è svuotato (rete lenta ⇒ meno fps, non coda); il relay scarta i frame per il viewer
-  che non tiene il passo (il frame successivo lo riallinea).
-- Input: coordinate normalizzate 0..1 sul frame (il canvas fa letterbox con `object-fit:
-  contain`), `Input.dispatchMouseEvent` con pressioni/rilasci/maschera `buttons` (trascinamenti,
-  slider, "tieni premuto" dei captcha), rotella, `Input.dispatchKeyEvent` con `code` e
-  `keyCode` reali, `Input.insertText` per incolla/IME/tastiera mobile (campo nascosto con
-  sentinella, così anche Backspace di Android funziona).
-- **Alternativa valutata — WebRTC (stile neko) su Xvfb**: video più fluido su animazioni
-  continue, ma il Pi 5 non ha encoder H.264 hardware: VP8 software a 720p consuma CPU che serve al
-  browser. Il screencast CDP costa quasi zero a pagina ferma. Se un giorno servisse, si può
-  aggiungere come seconda modalità senza toccare il resto.
+- `Page.startScreencast` (JPEG, only when the page repaints), **only while someone is watching**.
+- Two levels of flow control: the daemon sends `screencastFrameAck` only once its socket to the
+  relay has drained (a slow network means fewer frames per second, not a queue), and the relay
+  drops frames for a viewer that cannot keep up (the next frame resyncs it).
+- Input: coordinates normalized to 0..1 on the frame (the canvas letterboxes with
+  `object-fit: contain`). `Input.dispatchMouseEvent` with press, release and the `buttons` mask
+  (drags, sliders, press-and-hold captchas), wheel, `Input.dispatchKeyEvent` with real `code`
+  and `keyCode`, and `Input.insertText` for paste, IME and mobile keyboards (a hidden field with a
+  sentinel, so Android Backspace works too).
+- **Alternative considered: WebRTC (neko-style) on Xvfb.** Smoother video for continuous
+  animation, but many target machines have no hardware H.264 encoder, and software VP8 at 720p
+  takes CPU the browser needs. The CDP screencast costs almost nothing while the page is still.
+  WebRTC could be added later as a second mode without changing the rest.
 
-## 4. Approvazioni: la guardia nel demone, la decisione all'umano
+## 4. Approvals: the guard in the daemon, the decision with the human
 
-- La guardia (`daemon/src/guard.ts`, testata) gira **nel demone**, dove ci sono i fatti della
-  pagina (etichetta, tipo di campo, form, host del frame). Verdetti: `allow`, `confirm`, `block`.
-- `confirm`: l'azione viene **parcheggiata nel demone** con un `pendingId` casuale; il relay
-  riceve solo la revisione (riassunto, motivi, screenshot con il target evidenziato). Solo
-  `confirm(pendingId)` la esegue, una volta, e solo se l'URL è ancora quello. Il relay non può
-  alterarla e il modello non ha nessun tool per approvare.
-- Canali di approvazione: card nella chat (MCP App) e sito del relay (passkey). Con
-  `APPROVALS_IN_CHAT=false` si approva solo sul sito (vedi [sicurezza](security.md) per il
-  perché si potrebbe volerlo).
-- Scelta di design: la guardia *chiede di più* piuttosto che di meno. Un "conferma" in più costa
-  un tap; un acquisto non voluto costa soldi. Parole e host extra configurabili dal `.env` del Pi.
+- The guard (`daemon/src/guard.ts`, tested) runs **in the daemon**, where the page facts are:
+  label, field type, form, frame host. Verdicts: `allow`, `confirm`, `block`.
+- `confirm`: the action is **held in the daemon** under a random `pendingId`. The relay receives
+  only the review (summary, reasons, screenshot with the target highlighted). Only
+  `confirm(pendingId)` runs it, once, and only if the URL has not changed. The relay cannot alter
+  it and the model has no tool to approve.
+- Approval channels: the card in the chat (MCP App) and the relay website (passkey). With
+  `APPROVALS_IN_CHAT=false` approvals happen only on the website (see
+  [security](security.md#approvals_in_chat-when-to-set-it-to-false) for why).
+- The guard errs on the side of asking: an extra confirmation costs a tap, an unwanted purchase
+  costs money. Extra words and hosts can be set in the daemon's `.env`.
 
-## 5. UI in Claude: MCP Apps
+## 5. UI inside the chat: MCP Apps
 
-- Risorsa `ui://homebrowser/live.html` (`text/html;profile=mcp-app`), un unico HTML generato da
-  `relay/vite.app.config.ts` con lo stesso componente Svelte della pagina `/live`.
-- Tool con UI: `browser_live`, `browser_handoff`, `browser_approval`. Le azioni normali **non**
-  hanno UI, altrimenti ogni click aprirebbe un iframe in chat.
-- Il pannello ottiene il token monouso chiamando il tool **app-only** `live_session`
-  (`_meta.ui.visibility: ["app"]`): il token non passa mai nel testo che il modello legge. CSP
-  dichiarata (`connectDomains`) per la WSS verso il relay.
-- Fallback per client senza MCP Apps: ogni risultato indica `https://<relay>/live` o
-  `/approvals/<id>` (servono login + passkey, quindi il link nel testo non dà accesso a nessuno).
+- Resource `ui://homebrowser/live.html` (`text/html;profile=mcp-app`): a single HTML file built
+  by `relay/vite.app.config.ts` from the same Svelte component as the `/live` page.
+- Tools with UI: `browser_live`, `browser_handoff`, `browser_approval`. Ordinary actions have
+  **no** UI; otherwise every click would open an iframe in the chat.
+- The panel gets its one-time token by calling the **app-only** tool `live_session`
+  (`_meta.ui.visibility: ["app"]`), so the token never appears in text the model reads. The CSP
+  declares `connectDomains` for the WSS connection to the relay.
+- Fallback for clients without MCP Apps: each result points to `https://<relay>/live` or
+  `/approvals/<id>`. Both require login with a passkey, so the link alone grants nothing.
 
-## 6. Più macchine, come i workspace di toolkien
+## 6. Several machines per account
 
-- Tabella `machine` per utente (nome, slug, hash del token) e `mcp_active_machine`
-  (utente, client OAuth) → macchina: è `mcp_active_workspace` di toolkien.
-- Il consenso OAuth chiede su quale macchina parte il client. `machine_list` mostra le macchine
-  con lo stato; `machine_switch` cambia quella attiva. **La conferma è la tool call stessa**: il
-  client (o toolkien, se colleghi lì questo server come connettore) chiede all'utente prima di
-  eseguirla; qui non c'è una seconda approvazione né elicitation. Ogni cambio finisce nel log.
-- Ogni risultato dei tool inizia con `Machine: <nome> (<slug>)`: l'agente sa sempre quale browser
-  sta guidando. Approvazioni, handoff, vista live e "controllo umano" sono per macchina.
-- Approvazioni di pagamenti/acquisti restano indipendenti dal client: le decide la guardia del
-  demone e le confermi tu (card in chat o sito), anche se il client approva tutto in automatico.
+- A `machine` table per user (name, slug, token hash) and `mcp_active_machine`, which maps
+  (user, OAuth client) to a machine. Each MCP client has its own active machine.
+- OAuth consent asks which machine the client starts on. `machine_list` shows the machines with
+  their status; `machine_switch` changes the active one. **The tool call itself is the
+  confirmation**: the client (or an MCP gateway in front of it) asks the user before running it.
+  There is no second approval and no elicitation. Every switch is logged.
+- Every tool result starts with `Machine: <name> (<slug>)`, so the agent always knows which
+  browser it is driving. Approvals, handoffs, the live view and human control are per machine.
+- Payment and purchase approvals do not depend on the client: the daemon's guard decides and you
+  confirm (chat card or website), even if the client auto-approves tool calls.
 
-## 7. Demone nativo o Docker (`DAEMON_MODE`)
+## 7. Native or Docker daemon (`DAEMON_MODE`)
 
-`daemon/.env` → `DAEMON_MODE=native` (default) o `docker`; `pnpm daemon:install` fa la cosa
-giusta. Stesso `.env` per entrambi.
+`DAEMON_MODE=native` (default) or `docker` in `daemon/.env`; `pnpm daemon:install` does the
+right thing for either. Both modes read the same `.env`.
 
-- **Nativo (consigliato su Pi e Mac)**: `pnpm daemon:install` scrive un servizio systemd utente
-  (Linux) o un LaunchAgent (macOS) che lancia `node src/main.ts` con `daemon/.env`. Usa il
-  Chrome già installato, niente immagine da 1,2 GB, avvio in pochi secondi. Su Linux senza
-  display parte un Xvfb privato (`:99` o il primo libero); con un display (Mac, desktop) è una
-  finestra normale.
-- **Rischio**: il browser gira con il tuo utente e può leggere i tuoi file. Le protezioni del
-  profilo (niente password/carte salvate, niente download) sono applicate al **profilo dedicato**
-  (`~/.local/share/homebrowser/profile`), non come policy di sistema, che toccherebbero anche il
-  tuo Chrome personale. Per più isolamento: un utente dedicato (`docs/deploy.md`) o Docker.
-- **Docker**: isolamento più forte, immagine con Chrome e font, policy di Chrome gestite.
+- **Native**: `pnpm daemon:install` writes a systemd user service (Linux) or a LaunchAgent
+  (macOS) that runs `node src/main.ts` with `daemon/.env`. It uses the installed Chrome, needs no
+  1.2 GB image, and starts in seconds. On Linux the browser runs on a private Xvfb (`:99` or the
+  first free display); on macOS it is a normal window.
+- **Trade-off**: the browser runs as your user and can read your files. The profile protections
+  (no saved passwords or cards, no downloads) apply to the **dedicated profile**
+  (`~/.local/share/homebrowser/profile`), not as system policies, which would also affect your
+  personal Chrome. For more isolation, use a dedicated user (see [deploy](deploy.md)) or Docker.
+- **Docker**: stronger isolation, an image with Chrome and fonts, managed Chrome policies.
 
-## 8. Due pezzi, ergonomia
+## 8. Deployment shape and storage
 
-- `compose.relay.yml` per Coolify: variabili magiche `SERVICE_FQDN_*`/`SERVICE_URL_*` per dominio e
-  HTTPS, `SERVICE_PASSWORD_*`/`SERVICE_BASE64_*` per i segreti (generati da Coolify), volume per
-  il DB SQLite. Funziona anche con `docker compose` liscio e `.env`.
-- Il demone: `pnpm daemon:install` (nativo) oppure `compose.daemon.yml` (Docker: nessuna porta,
-  volume per il profilo, `shm_size: 1gb`).
-- Database: SQLite (libSQL) su volume, non Turso: un solo utente, nessun servizio esterno. Le
-  migrazioni girano all'avvio. `DATABASE_URL=libsql://…` resta possibile.
+- `compose.relay.yml` works on Coolify, using its magic variables (`SERVICE_URL_*` for the domain
+  and HTTPS, `SERVICE_PASSWORD_*` and `SERVICE_BASE64_*` for generated secrets), and with plain
+  `docker compose` and a `.env` file.
+- The daemon: `pnpm daemon:install` (native) or `compose.daemon.yml` (Docker: no port, a volume
+  for the profile, `shm_size: 1gb`).
+- Database: SQLite (libSQL) on a volume rather than a hosted database: one user, no external
+  service. Migrations run at startup. A remote `DATABASE_URL=libsql://…` still works.
 
-## 9. Identità: un solo proprietario
+## 9. Identity: a single owner
 
-- Better Auth come in toolkien (plugin `mcp()` = server OAuth 2.1 per i connettori: DCR, PKCE
-  S256, token legati alla risorsa `/mcp`, refresh rotanti con rilevamento riuso), ma **un solo
-  account**: creato da `/setup` con la chiave owner (`SETUP_TOKEN`), poi passkey. La chiave owner
-  resta come recupero. Nessuna email da configurare.
-- I client MCP collegati si vedono e si scollegano in *Settings*; lo scollegamento vale subito
-  (controllo del grant a ogni richiesta, non alla scadenza del token).
+- Better Auth with its `mcp()` plugin as the OAuth 2.1 server for connectors: dynamic client
+  registration, PKCE S256, tokens bound to the `/mcp` resource, rotating refresh tokens with reuse
+  detection.
+- **One account only**, created at `/setup` with the owner key (`SETUP_TOKEN`), then passkeys.
+  The owner key remains as a recovery method. No email setup.
+- Connected MCP clients are listed in _Settings_ and can be disconnected there. Disconnection
+  takes effect immediately: the grant is checked on every request, not when the token expires.

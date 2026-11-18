@@ -1,7 +1,7 @@
 {
 	"name": "Homebrowser",
 	"short_name": "Homebrowser",
-	"description": "Your browser at home, for your AI agent.",
+	"description": "A real browser on your own computers, for your AI agent.",
 	"start_url": "/machines",
 	"display": "standalone",
 	"background_color": "#fbfaf8",

@@ -166,8 +166,7 @@ const LIVE_UI = { ui: { resourceUri: LIVE_APP_URI }, 'ui/resourceUri': LIVE_APP_
 
 export function registerBrowserTools(server: McpServer, ctx: McpRequestContext): void {
 	/**
-	 * Runs a tool on the client's active machine. Every result names it first, like Toolkien
-	 * names the active workspace, so the agent always knows which browser it is driving.
+	 * Runs a tool on the client's active machine. Every result names it first, so the agent always knows which browser it is driving.
 	 */
 	const withMachine = async (
 		run: (machine: Machine, daemon: DaemonLink) => Promise<CallToolResult>
@@ -175,7 +174,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 		const machine = await getActiveMachine(ctx.userId, ctx.clientId);
 		if (!machine) {
 			return failure(
-				`No machine yet: the owner adds a home browser at ${ORIGIN}/machines and starts its daemon.`
+				`No machine yet: the owner adds a machine at ${ORIGIN}/machines and starts its daemon.`
 			);
 		}
 		const result = await run(machine, daemonFor(machine.id));
@@ -217,7 +216,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'Open a page',
 			description:
-				"Open a URL in the home browser (the owner's real browser, with their logins and home IP), or go back/forward/reload. Returns the page snapshot.",
+				"Open a URL in the owner's real browser (with their logins and their IP), or go back/forward/reload. Returns the page snapshot.",
 			inputSchema: z.object({
 				url: z.string().max(2000).optional().describe('URL to open; "example.com" works too'),
 				history: z.enum(['back', 'forward', 'reload']).optional().describe('Instead of a URL'),
@@ -467,7 +466,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 		},
 		async ({ reason }) =>
 			withMachine(async (machine, daemon) => {
-				if (!daemon.status.online) return failure('The home browser is offline.');
+				if (!daemon.status.online) return failure('The machine is offline.');
 				const opened = await openHandoff({
 					machineId: machine.id,
 					userId: ctx.userId,
@@ -541,7 +540,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'Show the live browser',
 			description:
-				'Show the live home browser (the active machine) in the chat so the owner can watch or step in at any time (also on the relay site). Does not wait.',
+				'Show the live browser of the active machine in the chat so the owner can watch or step in at any time (also on the relay site). Does not wait.',
 			inputSchema: z.object({}),
 			annotations: READ_ONLY,
 			_meta: LIVE_UI

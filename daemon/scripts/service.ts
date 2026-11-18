@@ -1,8 +1,8 @@
 /**
  * Installs and manages the daemon as a background service. `DAEMON_MODE` in `daemon/.env`
  * picks how it runs (the same `.env` serves both):
- * - `native` (default): no Docker. Linux (Raspberry Pi OS, Debian, Ubuntu): a systemd USER
- *   service, like `claude-rc-*`; macOS: a LaunchAgent. Lighter and faster, less isolated.
+ * - `native` (default): no Docker. Linux: a systemd USER service; macOS: a LaunchAgent.
+ *   Lighter and faster, less isolated.
  * - `docker`: `compose.daemon.yml` (Chrome in a container, managed policies). Heavier, isolated.
  *
  *   pnpm daemon:install     # checks .env, browser and display, then installs and starts
@@ -92,7 +92,7 @@ function installLinux(): void {
 	writeFileSync(
 		UNIT,
 		`[Unit]
-Description=Homebrowser daemon (home browser for AI agents)
+Description=Homebrowser daemon (a browser for AI agents)
 After=network-online.target
 Wants=network-online.target
 

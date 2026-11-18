@@ -1,11 +1,13 @@
 /**
- * Turns pointer, wheel and keyboard events on the live canvas into `HumanInput` for the home
+ * Turns pointer, wheel and keyboard events on the live canvas into `HumanInput` for the
  * browser. Coordinates are normalised to the drawn frame (the canvas letterboxes it with
  * `object-fit: contain`).
  *
  * - Mouse and pen: real presses, moves (one per animation frame) and releases, so drags,
  *   sliders and "press and hold" captchas work. Double clicks keep their click count.
- * - Touch: a tap is a click, a swipe scrolls (wheel), a long press is a right click.
+ * - Touch: a tap is a click, a swipe scrolls (wheel), a long press is a right click. A touch
+ *   never moves the focus to the canvas (nor do the mouse events phones emulate after it), so
+ *   the device keyboard opened by a tap on a text field stays open.
  * - Keyboard: every key goes through while the canvas has focus; paste inserts text.
  */
 import { MODIFIERS, type HumanInput, type MouseButton } from 'protocol';
@@ -14,8 +16,13 @@ const BUTTONS: MouseButton[] = ['left', 'middle', 'right'];
 const DOUBLE_CLICK_MS = 400;
 const LONG_PRESS_MS = 550;
 const TAP_SLOP_PX = 10;
+/** Mobile browsers follow a touch with emulated mouse events within this window */
+const COMPAT_MOUSE_MS = 800;
 
 type Size = { width: number; height: number };
+
+/** Safari's own pinch events (iOS): not in the DOM typings */
+type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
 
 const modifiersOf = (event: KeyboardEvent | MouseEvent | WheelEvent) =>
 	(event.altKey ? MODIFIERS.alt : 0) |
@@ -59,6 +66,7 @@ export function attachInput(
 	onZoom?: (gesture: { factor: number; cx: number; cy: number; dx: number; dy: number }) => void
 ): () => void {
 	let pendingMove: PointerEvent | null = null;
+	let lastTouchAt = -Infinity;
 	let lastClick = { at: 0, x: 0, y: 0, count: 0 };
 	let touch: {
 		id: number;
@@ -72,6 +80,12 @@ export function attachInput(
 	/** Fingers on the view, for the two-finger zoom/pan gesture */
 	const fingers = new Map<number, { x: number; y: number }>();
 	let pinch: { distance: number; cx: number; cy: number } | null = null;
+	/**
+	 * Safari on iOS pinch-zooms the whole page unless its gesture events are cancelled; there
+	 * the zoom factor comes from them (`scale`) and the two pointers only pan.
+	 */
+	const safariGestures = 'GestureEvent' in window;
+	let gestureScale = 1;
 	const pinchOf = () => {
 		const [a, b] = [...fingers.values()];
 		return {
@@ -108,11 +122,12 @@ export function attachInput(
 	};
 
 	function onPointerDown(event: PointerEvent) {
-		canvas.focus({ preventScroll: true });
+		if (event.pointerType === 'touch') lastTouchAt = performance.now();
+		else canvas.focus({ preventScroll: true });
 		const at = point(event);
-		if (!at) return;
-		event.preventDefault();
 		if (event.pointerType === 'touch') {
+			// Every finger counts for the pinch, also on the letterbox around the frame
+			event.preventDefault();
 			fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (fingers.size === 2 && onZoom) {
 				// A second finger: this is a zoom/pan gesture, not a tap or a scroll
@@ -121,7 +136,7 @@ export function attachInput(
 				pinch = pinchOf();
 				return;
 			}
-			if (touch || fingers.size > 1) return;
+			if (!at || touch || fingers.size > 1) return;
 			touch = {
 				id: event.pointerId,
 				startX: event.clientX,
@@ -156,6 +171,8 @@ export function attachInput(
 			};
 			return;
 		}
+		if (!at) return;
+		event.preventDefault();
 		canvas.setPointerCapture(event.pointerId);
 		const button = BUTTONS[event.button] ?? 'left';
 		const now = performance.now();
@@ -189,7 +206,7 @@ export function attachInput(
 				event.preventDefault();
 				const next = pinchOf();
 				onZoom?.({
-					factor: next.distance / Math.max(1, pinch.distance),
+					factor: safariGestures ? 1 : next.distance / Math.max(1, pinch.distance),
 					cx: next.cx,
 					cy: next.cy,
 					dx: next.cx - pinch.cx,
@@ -220,6 +237,7 @@ export function attachInput(
 
 	function onPointerUp(event: PointerEvent) {
 		if (event.pointerType === 'touch') {
+			lastTouchAt = performance.now();
 			fingers.delete(event.pointerId);
 			if (pinch) {
 				if (fingers.size < 2) pinch = null;
@@ -300,6 +318,21 @@ export function attachInput(
 	}
 
 	const block = (event: Event) => event.preventDefault();
+	const onGestureStart = (event: Event) => {
+		event.preventDefault();
+		gestureScale = 1;
+	};
+	const onGestureChange = (event: Event) => {
+		event.preventDefault();
+		const { scale, clientX, clientY } = event as GestureEvent;
+		if (!scale) return;
+		onZoom?.({ factor: scale / gestureScale, cx: clientX, cy: clientY, dx: 0, dy: 0 });
+		gestureScale = scale;
+	};
+	/** The emulated mousedown after a tap would focus the canvas and close the keyboard */
+	const swallowCompatMouse = (event: MouseEvent) => {
+		if (performance.now() - lastTouchAt < COMPAT_MOUSE_MS) event.preventDefault();
+	};
 
 	canvas.addEventListener('pointerdown', onPointerDown);
 	canvas.addEventListener('pointermove', onPointerMove);
@@ -310,6 +343,10 @@ export function attachInput(
 	canvas.addEventListener('keyup', onKey);
 	canvas.addEventListener('paste', onPaste);
 	canvas.addEventListener('contextmenu', block);
+	canvas.addEventListener('mousedown', swallowCompatMouse);
+	canvas.addEventListener('gesturestart', onGestureStart, { passive: false });
+	canvas.addEventListener('gesturechange', onGestureChange, { passive: false });
+	canvas.addEventListener('gestureend', block, { passive: false });
 	return () => {
 		canvas.removeEventListener('pointerdown', onPointerDown);
 		canvas.removeEventListener('pointermove', onPointerMove);
@@ -320,7 +357,31 @@ export function attachInput(
 		canvas.removeEventListener('keyup', onKey);
 		canvas.removeEventListener('paste', onPaste);
 		canvas.removeEventListener('contextmenu', block);
+		canvas.removeEventListener('mousedown', swallowCompatMouse);
+		canvas.removeEventListener('gesturestart', onGestureStart);
+		canvas.removeEventListener('gesturechange', onGestureChange);
+		canvas.removeEventListener('gestureend', block);
 	};
+}
+
+/** Keys phones lack, for the live view's key strip */
+export const EXTRA_KEYS = {
+	Escape: { code: 'Escape', keyCode: 27 },
+	Tab: { code: 'Tab', keyCode: 9 },
+	Enter: { code: 'Enter', keyCode: 13 },
+	ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
+	ArrowUp: { code: 'ArrowUp', keyCode: 38 },
+	ArrowDown: { code: 'ArrowDown', keyCode: 40 },
+	ArrowRight: { code: 'ArrowRight', keyCode: 39 }
+} as const;
+
+export type ExtraKey = keyof typeof EXTRA_KEYS;
+
+/** One key press (down, up) sent to the page */
+export function pressKey(send: (input: HumanInput) => void, key: ExtraKey): void {
+	const { code, keyCode } = EXTRA_KEYS[key];
+	send({ type: 'key', event: 'down', key, code, keyCode, modifiers: 0 });
+	send({ type: 'key', event: 'up', key, code, keyCode, modifiers: 0 });
 }
 
 /**

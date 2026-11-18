@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		client,
 		returnsTo: redirectOrigin(query),
 		access: [
-			`Drive the home browser you choose through ${brand.name} (pages, clicks, typing)`,
+			`Drive the browser of the machine you choose through ${brand.name} (pages, clicks, typing)`,
 			'Ask you to take over or approve sensitive actions',
 			'Stay connected until you disconnect it'
 		],

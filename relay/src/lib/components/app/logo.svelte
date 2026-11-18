@@ -3,7 +3,9 @@
 	import { brand } from '#lib/brand.ts';
 
 	/** Wordmark: a house with a cursor feel, the product name next to it */
-	let { label = brand.name }: { label?: string } = $props();
+	/** `responsive`: the name shows from `sm` up, the mark alone on phones (app bar) */
+	let { label = brand.name, responsive = false }: { label?: string; responsive?: boolean } =
+		$props();
 </script>
 
 <span class="inline-flex items-center gap-2 font-semibold tracking-tight" data-slot="logo">
@@ -12,5 +14,5 @@
 	>
 		<House class="size-4" />
 	</span>
-	{#if label}<span>{label}</span>{/if}
+	{#if label}<span class={responsive ? 'hidden sm:inline' : ''}>{label}</span>{/if}
 </span>

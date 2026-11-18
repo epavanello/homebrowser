@@ -22,9 +22,9 @@
 		base: 'grid gap-x-6 gap-y-2 text-sm',
 		variants: {
 			columns: {
-				1: 'grid-cols-[minmax(8rem,auto)_1fr]',
+				1: 'grid-cols-[minmax(6rem,auto)_minmax(0,1fr)]',
 				// Two pairs per row only when the list itself is wide (side panels stay single)
-				2: 'grid-cols-[minmax(8rem,auto)_1fr] @2xl:grid-cols-[minmax(8rem,auto)_1fr_minmax(8rem,auto)_1fr]'
+				2: 'grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] @2xl:grid-cols-[minmax(6rem,auto)_minmax(0,1fr)_minmax(6rem,auto)_minmax(0,1fr)]'
 			}
 		},
 		defaultVariants: { columns: 1 }
@@ -44,7 +44,7 @@
 				{#if item.snippet}
 					{@render item.snippet()}
 				{:else if Array.isArray(item.value)}
-					<ul class="list-inside list-disc">
+					<ul class="list-disc pl-4">
 						{#each item.value as entry (entry)}<li>{entry}</li>{/each}
 					</ul>
 				{:else if item.value == null || item.value === ''}

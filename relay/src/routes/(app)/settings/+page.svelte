@@ -8,9 +8,9 @@
 	import {
 		Boundary,
 		Callout,
+		ItemList,
 		KeyValueList,
 		Page,
-		RelativeTime,
 		Section
 	} from '#lib/components/app/index.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -41,7 +41,7 @@
 		<Callout
 			tone="success"
 			title="Your relay is ready"
-			description="Add a passkey now: it is how you sign in from Claude's connector prompt and from your phone. The owner key stays as a recovery."
+			description="Add a passkey now: it is how you sign in when a client connects and from your phone. The owner key stays as a recovery."
 		/>
 	{/if}
 	<Boundary>
@@ -55,57 +55,39 @@
 					>Add a passkey</Button
 				>
 			{/snippet}
-			{#if settings.passkeys.length === 0}
-				<p class="text-sm text-muted-foreground">No passkey yet.</p>
-			{:else}
-				<ul class="divide-y text-sm">
-					{#each settings.passkeys as key (key.id)}
-						<li class="flex items-center gap-3 py-2">
-							<span class="flex-1 font-medium">{key.name}</span>
-							<span class="text-xs text-muted-foreground"
-								><RelativeTime value={key.createdAt} /></span
-							>
-							<Button
-								variant="ghost"
-								size="sm"
-								onclick={() => attempt(removePasskey(key.id), 'Passkey removed')}>Remove</Button
-							>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+			<ItemList
+				label="Passkeys"
+				empty="No passkey yet."
+				items={settings.passkeys.map((key) => ({
+					id: key.id,
+					title: key.name,
+					time: key.createdAt,
+					action: {
+						label: 'Remove',
+						run: () => attempt(removePasskey(key.id), 'Passkey removed')
+					}
+				}))}
+			/>
 		</Section>
 
 		<Section
 			title="Connected clients"
 			description="MCP clients you allowed, and the machine each one drives (it changes with machine_switch). Disconnecting stops them at once."
 		>
-			{#if settings.clients.length === 0}
-				<p class="text-sm text-muted-foreground">
-					None yet. Add {settings.mcpUrl} as a custom connector in Claude.
-				</p>
-			{:else}
-				<ul class="divide-y text-sm">
-					{#each settings.clients as client (client.clientId)}
-						<li class="flex flex-wrap items-center gap-3 py-2">
-							<span class="min-w-32 flex-1 font-medium">{client.name}</span>
-							{#if client.machine}<span class="text-xs text-muted-foreground"
-									>on {client.machine}</span
-								>{/if}
-							<span class="text-xs text-muted-foreground"
-								><RelativeTime value={client.connectedAt} /></span
-							>
-							<Button
-								variant="ghost"
-								size="sm"
-								onclick={() => attempt(disconnect(client.clientId), 'Disconnected')}
-							>
-								Disconnect
-							</Button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+			<ItemList
+				label="Connected clients"
+				empty="None yet. Add {settings.mcpUrl} as a custom connector in your MCP client."
+				items={settings.clients.map((client) => ({
+					id: client.clientId,
+					title: client.name,
+					details: [client.machine ? `on ${client.machine}` : null],
+					time: client.connectedAt,
+					action: {
+						label: 'Disconnect',
+						run: () => attempt(disconnect(client.clientId), 'Disconnected')
+					}
+				}))}
+			/>
 		</Section>
 
 		<Section title="This relay">

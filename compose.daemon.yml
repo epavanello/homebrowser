@@ -1,9 +1,10 @@
-# Homebrowser DAEMON: the home half, for the Raspberry Pi 5 (or any Linux box, arm64/amd64).
+# Homebrowser DAEMON in Docker: one per machine (Linux arm64/amd64).
 #
-#   cp deploy/daemon.env.example .env   # RELAY_URL and the machine's DAEMON_TOKEN (relay → Machines)
+#   cp daemon/.env.example daemon/.env   # RELAY_URL and the machine's DAEMON_TOKEN (relay → Machines)
+#   DAEMON_MODE=docker in daemon/.env, then: pnpm daemon:install
+#   (= docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build)
 #
-# Lighter alternative on a Pi or a Mac: the native daemon, `pnpm daemon:install` (docs/deploy.md).
-#   docker compose -f compose.daemon.yml up -d --build
+# Lighter alternative: the native daemon (DAEMON_MODE=native, the default). See docs/deploy.md.
 #
 # It opens NO port: it dials out to the relay over HTTPS/WSS. The browser profile (cookies,
 # logins; never passwords) lives in the `browser-data` volume and survives updates.
@@ -18,8 +19,8 @@ services:
       DAEMON_TOKEN: ${DAEMON_TOKEN:?set DAEMON_TOKEN (the machine token from the relay)}
       SCREEN_WIDTH: ${SCREEN_WIDTH:-1280}
       SCREEN_HEIGHT: ${SCREEN_HEIGHT:-800}
-      BROWSER_LOCALE: ${BROWSER_LOCALE:-it-IT}
-      TZ: ${TZ:-Europe/Rome}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-en-US}
+      TZ: ${TZ:-UTC}
       HOME_URL: ${HOME_URL:-about:blank}
       BLOCKED_HOSTS: ${BLOCKED_HOSTS:-}
       GUARD_CONFIRM_WORDS: ${GUARD_CONFIRM_WORDS:-}

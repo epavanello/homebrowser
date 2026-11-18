@@ -1,5 +1,5 @@
 /**
- * Homebrowser daemon: runs the browser at home and dials out to the relay. Opens no port.
+ * Homebrowser daemon: runs the browser on this machine and dials out to the relay. Opens no port.
  */
 import { Agent } from './agent.ts';
 import { HomeBrowser } from './browser.ts';

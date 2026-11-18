@@ -8,7 +8,7 @@
 
 <svelte:head><title>{title} · {brand.name}</title></svelte:head>
 
-<div class="mb-5 flex flex-col gap-1">
+<div class="flex flex-col gap-1">
 	<h1 class="font-display text-2xl font-semibold tracking-tight">{title}</h1>
 	{#if children}
 		<p

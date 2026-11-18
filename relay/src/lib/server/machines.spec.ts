@@ -7,9 +7,9 @@ const { slugify } = await import('./machines.ts');
 
 describe('machine slugs', () => {
 	test('names become short, readable identifiers', () => {
-		expect(slugify('Raspberry Pi di casa')).toBe('raspberry-pi-di-casa');
-		expect(slugify('  Mac Ufficio (M2) ')).toBe('mac-ufficio-m2');
-		expect(slugify('Città è più')).toBe('citta-e-piu');
+		expect(slugify('Home desktop')).toBe('home-desktop');
+		expect(slugify('  Office laptop (2) ')).toBe('office-laptop-2');
+		expect(slugify('Café Zürich')).toBe('cafe-zurich');
 	});
 	test('a name without letters still gets a slug', () => {
 		expect(slugify('!!!')).toBe('machine');

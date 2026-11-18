@@ -60,6 +60,7 @@ const humanInput = z.discriminatedUnion('type', [
 		width: z.number().int().min(100).max(4000).optional(),
 		height: z.number().int().min(100).max(4000).optional()
 	}),
+	z.object({ type: z.literal('zoom'), level: z.number().min(0.5).max(2) }),
 	z.object({
 		type: z.literal('tab'),
 		action: z.enum(['select', 'new', 'close']),

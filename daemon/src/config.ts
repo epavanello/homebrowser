@@ -80,12 +80,16 @@ export function loadConfig() {
 		screen: { width, height },
 		/**
 		 * Linux: a private virtual display (Xvfb), full screen, by default. A desktop session's
-		 * `DISPLAY` (e.g. the Pi's own screen, inherited by systemd user services) is ignored
+		 * `DISPLAY` (a desktop session's screen, inherited by systemd user services) is ignored
 		 * unless START_XVFB=false: then the browser is a normal window on that display.
 		 * macOS: always a real window.
 		 */
 		startXvfb: platform() === 'linux' && optional(process.env.START_XVFB) !== 'false',
-		locale: optional(process.env.BROWSER_LOCALE) ?? 'it-IT',
+		/** Browser language: the machine's own locale unless set */
+		locale:
+			optional(process.env.BROWSER_LOCALE) ??
+			Intl.DateTimeFormat().resolvedOptions().locale ??
+			'en-US',
 		homeUrl: optional(process.env.HOME_URL) ?? 'about:blank',
 		/** Hosts the agent may never open (suffix match: `bank.example` also blocks `www.bank.example`) */
 		blockedHosts: list(process.env.BLOCKED_HOSTS),

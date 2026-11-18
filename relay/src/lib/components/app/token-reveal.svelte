@@ -30,7 +30,7 @@
 		<CopyButton value={env} label="Copy .env lines" />
 	</div>
 	<p class="text-muted-foreground">
-		Then start it: <code class="mono">pnpm daemon:install</code> (native, systemd) or
-		<code class="mono">docker compose -f compose.daemon.yml up -d --build</code>.
+		Then start it: <code class="mono">pnpm daemon:install</code> (a native service, or Docker with
+		<code class="mono">DAEMON_MODE=docker</code>).
 	</p>
 </section>

@@ -1,5 +1,5 @@
 /**
- * The OAuth consent screen for MCP clients (`/consent`), from Toolkien. Better Auth sends the
+ * The OAuth consent screen for MCP clients (`/consent`). Better Auth sends the
  * browser here both to sign in and to consent; the signed authorization query is verified
  * before anything is shown. Dynamic-registration names are self-asserted: the page says so.
  */

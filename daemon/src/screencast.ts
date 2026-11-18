@@ -10,6 +10,7 @@ import type { CDPSession, Page } from 'patchright';
 import {
 	encodeFrame,
 	VIEWPORT_LIMITS,
+	ZOOM_LEVELS,
 	type FieldBox,
 	type HumanInput,
 	type MouseButton
@@ -84,6 +85,8 @@ export class LiveView {
 	#lastFields = '';
 	/** Viewport fitted to a viewer's screen, applied to whichever tab is active */
 	#fitted: { width: number; height: number } | null = null;
+	/** Page zoom chosen by a viewer (1 = normal), applied like the fit */
+	#zoom = 1;
 	#options: FrameOptions | null = null;
 	#session: CDPSession | null = null;
 	#page: Page | null = null;
@@ -162,8 +165,10 @@ export class LiveView {
 		this.#options = null;
 		this.#lastFields = '';
 		// Nobody watches any more: the agent works in the normal window again
-		if (this.#fitted && this.#session) await this.#applyViewport(this.#session, null);
+		const changed = this.#fitted !== null || this.#zoom !== 1;
 		this.#fitted = null;
+		this.#zoom = 1;
+		if (changed && this.#session) await this.#applyView(this.#session);
 		await this.#detach();
 	}
 
@@ -182,7 +187,7 @@ export class LiveView {
 					'Page.screencastFrame',
 					(frame: ScreencastFrame) => void this.#onFrame(session, page, frame)
 				);
-				if (this.#fitted) await this.#applyViewport(session, this.#fitted);
+				if (this.#fitted || this.#zoom !== 1) await this.#applyView(session);
 				await session.send('Page.startScreencast', {
 					format: 'jpeg',
 					quality: options.quality,
@@ -241,25 +246,45 @@ export class LiveView {
 	#inputCache: { page: Page; session: CDPSession } | null = null;
 
 	/**
-	 * Device-metrics override: the page lays out for the given CSS size (the screen reported to
-	 * the page grows to contain it, so sizes stay consistent). `null` clears it.
+	 * Device-metrics override from the fit and the page zoom: the page lays out for the fitted
+	 * CSS size (or the window's) divided by the zoom, drawn at the zoom's pixel ratio, which is
+	 * what Chrome's own zoom does. The screen reported to the page grows to contain the
+	 * viewport, so sizes stay consistent. Neither set: no override.
 	 */
-	async #applyViewport(session: CDPSession, size: { width: number; height: number } | null) {
-		if (!size) {
+	async #applyView(session: CDPSession) {
+		const zoom = this.#zoom;
+		if (!this.#fitted && zoom === 1) {
 			await session.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
 			return;
 		}
-		const { width, height } = this.#browser.config.screen;
+		const window = zoom === 1 && this.#fitted ? null : await this.#windowMetrics(session);
+		const base = this.#fitted ?? window!;
+		const width = Math.round(base.width / zoom);
+		const height = Math.round(base.height / zoom);
+		const screen = this.#browser.config.screen;
 		await session
 			.send('Emulation.setDeviceMetricsOverride', {
-				width: size.width,
-				height: size.height,
-				deviceScaleFactor: 0,
+				width,
+				height,
+				deviceScaleFactor: window ? window.ratio * zoom : 0,
 				mobile: false,
-				screenWidth: Math.max(width, size.width),
-				screenHeight: Math.max(height, size.height)
+				screenWidth: Math.max(screen.width, width),
+				screenHeight: Math.max(screen.height, height)
 			})
 			.catch(() => {});
+	}
+
+	/** The browser window's own viewport (CSS px) and pixel ratio, without any override */
+	async #windowMetrics(session: CDPSession) {
+		await session.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+		const metrics = await session.send('Page.getLayoutMetrics').catch(() => null);
+		const css = metrics?.cssLayoutViewport;
+		if (!metrics || !css?.clientWidth) return { ...this.#browser.config.screen, ratio: 1 };
+		return {
+			width: css.clientWidth,
+			height: css.clientHeight,
+			ratio: metrics.layoutViewport.clientWidth / css.clientWidth || 1
+		};
 	}
 
 	async input(input: HumanInput): Promise<void> {
@@ -272,7 +297,19 @@ export class LiveView {
 						? { width: clamp(input.width), height: clamp(input.height) }
 						: null;
 				const session = await this.#inputSession();
-				if (session) await this.#applyViewport(session, this.#fitted);
+				if (session) await this.#applyView(session);
+				this.#lastFields = '';
+				this.#scheduleScan();
+				return;
+			}
+			case 'zoom': {
+				const nearest = ZOOM_LEVELS.reduce((best, level) =>
+					Math.abs(level - input.level) < Math.abs(best - input.level) ? level : best
+				);
+				if (nearest === this.#zoom) return;
+				this.#zoom = nearest;
+				const session = await this.#inputSession();
+				if (session) await this.#applyView(session);
 				this.#lastFields = '';
 				this.#scheduleScan();
 				return;

@@ -3,8 +3,8 @@ import { user } from './auth.ts';
 import { createdAt, id, json, timestamp, updatedAt } from './columns.ts';
 
 /**
- * A home browser: one daemon (a Raspberry Pi, a Mac, …) the user connected. Like Toolkien's
- * workspaces for MCP clients: each client works on one machine at a time (`mcpActiveMachine`).
+ * One of the user's machines: the browser one daemon runs. Each MCP client works on one
+ * machine at a time (`mcpActiveMachine`).
  * The daemon authenticates with the machine token, stored hashed (shown once).
  */
 export const machine = sqliteTable(
@@ -15,7 +15,7 @@ export const machine = sqliteTable(
 			.notNull()
 			.references(() => user.id, { onDelete: 'cascade' }),
 		name: text('name').notNull(),
-		/** URL and tool identifier, unique per user (`casa`, `ufficio`) */
+		/** URL and tool identifier, unique per user (`home`, `office`) */
 		slug: text('slug').notNull(),
 		/** SHA-256 of the daemon token (base64url) */
 		tokenHash: text('token_hash').notNull(),
@@ -33,7 +33,7 @@ export const machine = sqliteTable(
 );
 
 /**
- * Active machine of one MCP client for one user (Toolkien's `mcp_active_workspace`): chosen on
+ * Active machine of one MCP client for one user: chosen on
  * the consent screen, changed only by `machine_switch` after the human confirms, or by the
  * human on the Settings page. Missing row = the user's first machine.
  */

@@ -6,7 +6,7 @@
 		variants: {
 			/** `id` dims long identifiers; `path` is a tool path like `github.createIssue` */
 			variant: { default: '', id: 'text-muted-foreground', path: 'text-foreground font-medium' },
-			truncate: { true: '[&>span]:truncate' }
+			truncate: { true: 'max-w-full [&>span]:truncate' }
 		},
 		defaultVariants: { variant: 'default' }
 	});

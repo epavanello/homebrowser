@@ -87,7 +87,7 @@ export class DaemonLink {
 			if (this.#ping) clearInterval(this.#ping);
 			for (const [id, call] of this.#calls) {
 				clearTimeout(call.timer);
-				call.reject(new DaemonError('OFFLINE', 'The home browser disconnected.'));
+				call.reject(new DaemonError('OFFLINE', 'The machine disconnected.'));
 				this.#calls.delete(id);
 			}
 			this.#setStatus({ online: false, browser: null, connectedAt: null, state: null });
@@ -143,10 +143,7 @@ export class DaemonLink {
 	): Promise<Methods[M]['result']> {
 		if (!this.#status.online) {
 			return Promise.reject(
-				new DaemonError(
-					'OFFLINE',
-					'The home browser is offline. Ask the owner to check the daemon.'
-				)
+				new DaemonError('OFFLINE', 'The machine is offline. Ask the owner to check its daemon.')
 			);
 		}
 		const id = this.#nextId++;
@@ -161,7 +158,7 @@ export class DaemonLink {
 			if (!this.#send({ t: 'call', id, method, params })) {
 				clearTimeout(timer);
 				this.#calls.delete(id);
-				reject(new DaemonError('OFFLINE', 'The home browser is offline.'));
+				reject(new DaemonError('OFFLINE', 'The machine is offline.'));
 			}
 		});
 	}

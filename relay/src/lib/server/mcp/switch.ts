@@ -1,6 +1,6 @@
 /**
  * Changing the machine an MCP client drives. The approval is the tool call itself: the client
- * (or Toolkien, when this server is one of its connectors) asks the human before running
+ * (or an MCP gateway in front of it) asks the human before running
  * `machine_switch`, so there is no second confirmation here. Every switch is logged.
  */
 import { record } from '#lib/server/activity.ts';

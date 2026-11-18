@@ -13,7 +13,7 @@ const config: GuardConfig = {
 	extraConfirmWords: [],
 	extraPaymentHosts: []
 };
-const page = { url: 'https://www.trenitalia.com/it.html', host: 'www.trenitalia.com' };
+const page = { url: 'https://shop.example.com/checkout', host: 'shop.example.com' };
 
 const el = (overrides: Partial<ElementFacts> = {}): ElementFacts => ({
 	tag: 'button',
@@ -24,7 +24,7 @@ const el = (overrides: Partial<ElementFacts> = {}): ElementFacts => ({
 	fieldHints: '',
 	isSubmit: false,
 	href: '',
-	frameHost: 'www.trenitalia.com',
+	frameHost: 'shop.example.com',
 	form: null,
 	...overrides
 });
@@ -46,26 +46,26 @@ describe('commit labels', () => {
 		test(`"${label}" needs approval`, () => assert.equal(isCommitLabel(label), true));
 	}
 	for (const label of [
-		'Cerca',
 		'Search',
-		'Accetta tutti i cookie',
-		'Avanti',
-		'Mostra altri treni',
-		'Accedi',
-		'Andata e ritorno',
+		'Cerca',
+		'Accept all cookies',
+		'Next',
+		'Show more results',
+		'Sign in',
+		'Round trip',
 		'Payment methods we accept'
 	]) {
 		test(`"${label}" runs`, () => assert.equal(isCommitLabel(label), false));
 	}
 	test('owner words extend the list', () =>
-		assert.equal(isCommitLabel('Invia candidatura', ['invia candidatura']), true));
+		assert.equal(isCommitLabel('Submit application', ['submit application']), true));
 });
 
 describe('element actions', () => {
-	test('clicking "Paga" waits for approval', () => {
+	test('clicking "Pay" waits for approval', () => {
 		const verdict = assessElementAction(
 			{ kind: 'click', ref: 'e1' },
-			el({ name: 'Paga 48,90 €' }),
+			el({ name: 'Pay €48.90' }),
 			page,
 			config
 		);
@@ -75,7 +75,7 @@ describe('element actions', () => {
 	test('clicking a search button runs', () => {
 		const verdict = assessElementAction(
 			{ kind: 'click', ref: 'e1' },
-			el({ name: 'Cerca' }),
+			el({ name: 'Search' }),
 			page,
 			config
 		);
@@ -114,12 +114,12 @@ describe('element actions', () => {
 
 	test('typing a destination runs, also with submit', () => {
 		const verdict = assessElementAction(
-			{ kind: 'type', ref: 'e1', text: 'Milano', submit: true },
+			{ kind: 'type', ref: 'e1', text: 'Rome', submit: true },
 			el({
 				tag: 'input',
 				type: 'text',
 				fieldHints: 'destination',
-				form: { hasPassword: false, paymentFields: 0, submitLabel: 'Cerca' }
+				form: { hasPassword: false, paymentFields: 0, submitLabel: 'Search' }
 			}),
 			page,
 			config
@@ -130,7 +130,7 @@ describe('element actions', () => {
 	test('Enter in a payment form waits for approval', () => {
 		const verdict = assessElementAction(
 			{ kind: 'press', key: 'Enter' },
-			el({ tag: 'input', form: { hasPassword: false, paymentFields: 2, submitLabel: 'Continua' } }),
+			el({ tag: 'input', form: { hasPassword: false, paymentFields: 2, submitLabel: 'Continue' } }),
 			page,
 			config
 		);
@@ -157,6 +157,6 @@ describe('navigation', () => {
 		assert.equal(assessNavigation('chrome://settings', config).verdict, 'block');
 	});
 	test('ordinary pages open', () => {
-		assert.deepEqual(assessNavigation('https://www.italotreno.com', config), { verdict: 'allow' });
+		assert.deepEqual(assessNavigation('https://www.example.org', config), { verdict: 'allow' });
 	});
 });

@@ -78,8 +78,8 @@ export const auth = betterAuth({
 		}),
 		jwt(),
 		/**
-		 * OAuth 2.1 authorization server for MCP clients (Claude, Claude Code, …), copied from
-		 * Toolkien: PKCE S256 required, audience-bound tokens, rotating refresh tokens with reuse
+		 * OAuth 2.1 authorization server for MCP clients (Claude, Claude Code, …): PKCE
+		 * S256 required, audience-bound tokens, rotating refresh tokens with reuse
 		 * detection, dynamic client registration (what claude.ai custom connectors use).
 		 */
 		mcp({

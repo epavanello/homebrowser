@@ -3,6 +3,7 @@
 	import type { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 	import LiveView from '#lib/components/live/live-view.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 
 	let { app }: { app: App } = $props();
 
@@ -33,14 +34,16 @@
 		siteUrl && machine && app.openLink({ url: `${siteUrl}/m/${machine.slug}/live` });
 </script>
 
-<div class="flex flex-col">
-	<div class="flex items-center justify-between gap-2 px-2 pt-2 text-xs text-muted-foreground">
-		<span class="font-medium text-foreground">{machine?.name ?? 'Home browser'} · live</span>
-		{#if siteUrl}
-			<Button variant="ghost" size="xs" icon={ExternalLink} onclick={openSite}
-				>Open full screen</Button
-			>
-		{/if}
+<Tooltip.Provider delayDuration={300}>
+	<div class="flex flex-col">
+		<div class="flex items-center justify-between gap-2 px-2 pt-2 text-xs text-muted-foreground">
+			<span class="font-medium text-foreground">{machine?.name ?? 'Browser'} · live</span>
+			{#if siteUrl}
+				<Button variant="ghost" size="xs" icon={ExternalLink} onclick={openSite}
+					>Open full screen</Button
+				>
+			{/if}
+		</div>
+		<LiveView variant="panel" {getSocketUrl} {siteUrl} {hostFullscreen} />
 	</div>
-	<LiveView variant="panel" {getSocketUrl} {siteUrl} {hostFullscreen} />
-</div>
+</Tooltip.Provider>

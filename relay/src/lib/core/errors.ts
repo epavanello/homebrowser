@@ -10,13 +10,8 @@ export const ERROR_CODES = [
 	'INVALID_INPUT',
 	'CONFLICT',
 	'RATE_LIMITED',
-	'SUSPENDED',
-	'POLICY_DENIED',
-	/** Owners/admins of company workspaces need a registered passkey (UI links to the account page) */
-	'SECOND_FACTOR_REQUIRED',
-	/** A dependency (email transport, runner) is not configured or not reachable */
-	'UNAVAILABLE',
-	'NOT_IMPLEMENTED'
+	/** Something the relay needs is not configured (the owner key) */
+	'UNAVAILABLE'
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

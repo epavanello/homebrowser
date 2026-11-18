@@ -1,41 +1,39 @@
-# Sicurezza: modello delle minacce
+# Security: threat model
 
-## Cosa protegge cosa
+## Threats and defenses
 
-| Rischio | Difesa |
-| --- | --- |
-| Qualcuno raggiunge casa tua | Il Pi non ascolta su nessuna porta. Il demone apre solo una WSS in uscita verso il relay. |
-| Qualcuno si spaccia per un demone | Token per macchina (`hb_` + 32 byte casuali), salvato solo come SHA-256, mostrato una volta, rigenerabile (il demone vecchio si scollega). Upgrade rifiutato prima dell'handshake. Ogni connessione finisce nel log attività. |
-| Un agente passa da una macchina all'altra | `machine_switch` è una tool call come le altre: la approvi nel client (o in toolkien). Agisce solo sulle macchine del tuo account; ogni cambio è nel log. Su qualunque macchina, pagamenti e segreti restano sotto la guardia. |
-| Qualcuno usa il tuo browser via MCP | OAuth 2.1 (Better Auth): DCR, PKCE S256 obbligatorio, token di 15 min legati alla risorsa `/mcp`, consenso esplicito, un solo account (passkey o chiave owner). Client scollegabili subito. |
-| Qualcuno guarda/usa la vista live | WebSocket aperta solo con un **grant monouso di 2 minuti** (hash in memoria), separato da OAuth e dai cookie: lo chiede il sito (sessione passkey) o il pannello in chat (tool app-only con il token OAuth dell'utente). |
-| Il modello paga/compra/invia da solo | La **guardia nel demone** ferma l'azione e la parcheggia; solo l'umano la sblocca (card in chat o sito). Nessun tool di approvazione per il modello. L'azione approvata è quella esatta, una volta, sulla stessa pagina. |
-| Il modello vede password e carte | Non può digitarle (bloccato → handoff). Quando le digiti tu, i valori sono **redatti** da snapshot e testo e **mascherati** negli screenshot, anche negli iframe dei provider di pagamento. |
-| Prompt injection dalle pagine | Il testo delle pagine è incorniciato come dati non fidati nei risultati dei tool e nelle istruzioni del server; ma la difesa vera è strutturale: anche un agente "convinto" da una pagina non può pagare, inviare o digitare segreti senza di te. Host bloccabili (`BLOCKED_HOSTS`). |
-| Il relay viene compromesso | Il relay non ha rotte verso la tua rete; può solo chiedere al demone azioni di browser (di nuovo filtrate dalla guardia nel demone, che il relay non controlla). Profilo senza password salvate. |
-| Furto del profilo | Il profilo contiene cookie di sessione: è un segreto. Sta sulla macchina (volume Docker o cartella dati dell'utente); niente password né carte salvate (preferenze del profilo; in Docker anche policy gestite di Chrome). |
-| Demone nativo | Chrome gira con il tuo utente e può leggere i tuoi file; i download sono annullati. Per isolarlo: utente dedicato o Docker (`docs/deploy.md`). |
+| Threat                                   | Defense                                                                                                                                                                                                                                                           |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Someone reaches your network             | Machines listen on no port. The daemon only opens an outbound WSS connection to the relay.                                                                                                                                                                        |
+| Someone impersonates a daemon            | Per-machine token (`hb_` + 32 random bytes), stored only as a SHA-256 hash, shown once, regenerable (the old daemon is disconnected). Connections with a wrong token are rejected before the WebSocket handshake. Every connection is logged in the activity log. |
+| An agent moves between machines          | `machine_switch` is an ordinary tool call: you confirm it in the client (or an MCP gateway in front of it). It only reaches machines on your account, and every switch is logged. On every machine, payments and secrets stay under the guard.                    |
+| Someone uses your browser over MCP       | OAuth 2.1 (Better Auth): dynamic client registration, mandatory PKCE S256, 15-minute tokens bound to the `/mcp` resource, explicit consent, a single account (passkey or owner key). Clients can be disconnected immediately.                                     |
+| Someone watches or drives the live view  | The WebSocket opens only with a **one-time grant valid for 2 minutes** (hash kept in memory), separate from OAuth and cookies. The website requests it (passkey session), or the chat panel does through an app-only tool with the user's OAuth token.            |
+| The model pays, buys or sends on its own | The **guard in the daemon** stops the action and holds it; only the human releases it (chat card or website). The model has no approval tool. The approved action is exactly the held one, run once, on the same page.                                            |
+| The model sees passwords or card numbers | It cannot type them (blocked, it must ask for a handoff). When you type them, their values are **redacted** from snapshots and page text and **masked** in screenshots, including inside payment-provider iframes.                                                |
+| Prompt injection from web pages          | Page text is framed as untrusted data in tool results and server instructions. The real defense is structural: an agent persuaded by a page still cannot pay, send or type secrets without you. Hosts can be blocked with `BLOCKED_HOSTS`.                        |
+| The relay is compromised                 | The relay has no route into your network; it can only ask the daemon for browser actions, which the daemon's guard still filters and the relay does not control. The profile holds no saved passwords.                                                            |
+| The profile is stolen                    | The profile contains session cookies, so treat it as a secret. It stays on the machine (user data folder or Docker volume), with no saved passwords or cards (profile preferences; in Docker also managed Chrome policies).                                       |
+| The native daemon reads your files       | Chrome runs as your user and can read your files; downloads are cancelled. To isolate it, use a dedicated user or Docker (see [deploy](deploy.md#native-default)).                                                                                                |
 
-## `APPROVALS_IN_CHAT`: quando metterlo a `false`
+## `APPROVALS_IN_CHAT`: when to set it to `false`
 
-Con `true` (default) puoi approvare dalla card nel pannello in chat. Il pannello ottiene il suo
-grant chiamando un tool **app-only**: gli host MCP Apps non lo mostrano al modello. Un client che
-ignorasse la visibilità `app` (o un agente con una shell, come Claude Code) potrebbe chiamare quel
-tool e aprire la WebSocket del viewer, approvando da solo. Se usi client di cui non ti fidi su
-questo punto, metti `APPROVALS_IN_CHAT=false`: le approvazioni si fanno solo sul sito del relay,
-con passkey, e il pannello in chat mostra il pulsante "Review on the relay site".
+With `true` (the default) you can approve from the card in the chat panel. The panel gets its
+grant by calling an **app-only** tool, which MCP Apps hosts hide from the model. A client that
+ignores the `app` visibility, or an agent with a shell, could call that tool, open the viewer
+WebSocket and approve on its own. If you use clients you do not trust on this point, set
+`APPROVALS_IN_CHAT=false`: approvals then happen only on the relay website with a passkey, and the
+chat panel shows a "Review on the relay site" button.
 
-## Limiti noti
+## Known limits
 
-- La guardia è euristica (parole, importi, host di pagamento, tipi di campo). È tarata per
-  chiedere troppo piuttosto che troppo poco e si estende dal `.env` del Pi
-  (`GUARD_CONFIRM_WORDS`, `GUARD_PAYMENT_HOSTS`, `BLOCKED_HOSTS`). Un sito con un pulsante "OK"
-  che paga senza dirlo non viene riconosciuto: per i siti dove compri spesso, aggiungi parole o
-  host.
-- La redazione dei segreti riconosce password, campi carta/OTP standard (per tipo, `autocomplete`,
-  nome) e tutto ciò che sta negli iframe dei provider di pagamento noti. Un campo carta "fatto in
-  casa" senza alcun indizio nel markup non viene riconosciuto né dalla guardia né dalla
-  redazione: per questo i dati di pagamento li inserisci sempre tu, in handoff, e l'agente si
-  limita a chiedertelo.
-- Lo screencast passa dal relay in chiaro *per il relay* (è TLS fino al relay e dal relay al tuo
-  browser): chi controlla il VPS vede le pagine mentre le guardi.
+- The guard is heuristic (words, amounts, payment hosts, field types). It is tuned to ask too
+  often rather than too rarely, and can be extended in the daemon's `.env` (`GUARD_CONFIRM_WORDS`,
+  `GUARD_PAYMENT_HOSTS`, `BLOCKED_HOSTS`). A site with an "OK" button that pays without saying so
+  is not recognized: for sites where you buy often, add words or hosts.
+- Secret redaction recognizes passwords, standard card and one-time-code fields (by type,
+  `autocomplete` or name), and everything inside known payment-provider iframes. A home-made card
+  field with no hint in the markup is caught by neither the guard nor the redaction. That is why
+  you always enter payment details yourself, in a handoff, and the agent only asks you to.
+- The screencast is readable by the relay: TLS covers the hops to and from the relay, not the
+  relay itself. Whoever controls the VPS can see the pages while you watch them.

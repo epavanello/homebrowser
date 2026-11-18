@@ -16,7 +16,9 @@
 		class="mx-auto flex max-w-6xl items-center gap-4 overflow-x-auto px-4 py-2 md:px-6"
 		aria-label="Sections"
 	>
-		<a href={links[0]?.href ?? '/'} class="shrink-0 rounded-sm"><Logo /></a>
+		<a href={links[0]?.href ?? '/'} class="shrink-0 rounded-sm" aria-label="Homebrowser home"
+			><Logo responsive /></a
+		>
 		<ul class="flex items-center gap-1 text-sm">
 			{#each links as link (link.href)}
 				<li>

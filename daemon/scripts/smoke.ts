@@ -7,7 +7,7 @@
  *
  *   RELAY=http://localhost:5173 SETUP_TOKEN=… node scripts/smoke.ts
  *
- * It creates two machines in the relay ("Casa", "Ufficio"), starts a NATIVE daemon for "Casa"
+ * It creates two machines in the relay ("Home", "Office"), starts a NATIVE daemon for "Home"
  * with its token (Xvfb on Linux), serves a fake checkout page itself, and checks machine
  * switching (the consent link, the Settings page). HOST_DIR: a build of relay/scripts/app-host
  * to also test the chat panel (MCP App). Drives a local Chrome (headless) for the owner's side.
@@ -22,20 +22,20 @@ import { extname, join, resolve } from 'node:path';
 import { chromium } from 'patchright';
 
 const FIXTURE_HTML = `<!doctype html>
-<html lang="it"><head><meta charset="utf-8"><title>Checkout treno</title>
+<html lang="en"><head><meta charset="utf-8"><title>Train checkout</title>
 <style>body{font-family:sans-serif;margin:40px}button,input{font-size:18px;margin:6px;padding:8px}</style></head>
 <body>
-<h1>Il tuo viaggio</h1>
-<p>Roma Termini → Milano Centrale, 9:00 — Frecciarossa 9512 — <strong>48,90 €</strong></p>
-<form id="search" onsubmit="event.preventDefault();document.getElementById('out').textContent='Cercato: '+this.q.value">
-  <input name="q" placeholder="Cerca destinazione"><button type="submit">Cerca</button>
+<h1>Your trip</h1>
+<p>Paris → Rome, 9:00 — Train 9512 — <strong>€48.90</strong></p>
+<form id="search" onsubmit="event.preventDefault();document.getElementById('out').textContent='Searched: '+this.q.value">
+  <input name="q" placeholder="Search destination"><button type="submit">Search</button>
 </form>
 <form id="login" onsubmit="event.preventDefault()">
   <input name="user" placeholder="Email"><input type="password" name="pw" placeholder="Password">
 </form>
-<button id="pay" onclick="document.getElementById('out').textContent='PAGATO'">Paga 48,90 €</button>
-<a href="#more" onclick="document.getElementById('out').textContent='Dettagli aperti'">Dettagli tariffa</a>
-<p id="out">Nessuna azione</p>
+<button id="pay" onclick="document.getElementById('out').textContent='PAID'">Pay €48.90</button>
+<a href="#more" onclick="document.getElementById('out').textContent='Details opened'">Fare details</a>
+<p id="out">No action yet</p>
 </body></html>`;
 
 /** The fixture page and (HOST_DIR) the MCP Apps test host, on a free local port */
@@ -118,10 +118,10 @@ async function addMachine(name: string): Promise<string> {
 	assert(token, `token shown once for ${name}`);
 	return token;
 }
-const homeToken = await addMachine('Casa');
-await addMachine('Ufficio');
+const homeToken = await addMachine('Home');
+await addMachine('Office');
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/machines.png`, fullPage: true });
-step('machines "Casa" and "Ufficio" created, tokens shown once');
+step('machines "Home" and "Office" created, tokens shown once');
 
 let daemon: ChildProcess | null = null;
 const profile = mkdtempSync(join(tmpdir(), 'hb-smoke-profile-'));
@@ -148,7 +148,7 @@ if (process.env.START_DAEMON !== 'false') {
 		assert(Date.now() - started < 180_000, 'the native daemon connects');
 		await new Promise((done) => setTimeout(done, 1000));
 	}
-	step(`native daemon for "Casa" online in ${Math.round((Date.now() - started) / 1000)} s`);
+	step(`native daemon for "Home" online in ${Math.round((Date.now() - started) / 1000)} s`);
 }
 
 // 2. OAuth: discovery, DCR, PKCE through the consent page
@@ -281,15 +281,15 @@ if (status.daemonsOnline < 1) {
 	step('daemon offline: skipping browser steps');
 } else {
 	const fixture = `data:text/html,${encodeURIComponent(
-		'<title>Checkout</title><h1>Your trip</h1><p>Roma → Milano 9:00</p><form><input name=q placeholder=Search><button type=button>Cerca</button><button type=button>Paga 48,90 €</button><input type=password name=pw></form>'
+		'<title>Checkout</title><h1>Your trip</h1><p>Paris → Rome 9:00</p><form><input name=q placeholder=Search><button type=button>Search</button><button type=button>Pay €48.90</button><input type=password name=pw></form>'
 	)}`;
 	const opened = await callText('browser_navigate', { url: 'https://example.com' });
 	assert(
 		opened.text.includes('Example Domain'),
 		`navigate shows the page: ${opened.text.slice(0, 300)}`
 	);
-	assert(opened.text.startsWith('Machine: Casa (casa)'), 'every result names the active machine');
-	step('navigate example.com: snapshot ok, result names machine Casa');
+	assert(opened.text.startsWith('Machine: Home (home)'), 'every result names the active machine');
+	step('navigate example.com: snapshot ok, result names machine Home');
 
 	// data: URLs are refused by the guard: serve the fixture from example.com's tab via typing
 	const refused = await callText('browser_navigate', { url: fixture });
@@ -345,7 +345,7 @@ async function panelFlows(hostUrl: string) {
 		() => (window as unknown as { hostReady?: boolean }).hostReady === true
 	);
 	const panel = hostPage.frameLocator('#app');
-	await panel.getByText('Casa · live').waitFor();
+	await panel.getByText('Home · live').waitFor();
 	const started = Date.now();
 	await panel.locator('[title^="Connected"]').waitFor();
 	step(`panel got the live state in ${Date.now() - started} ms`);
@@ -358,7 +358,7 @@ async function panelFlows(hostUrl: string) {
 		await new Promise((done) => setTimeout(done, 9000));
 		const opened = await callText('browser_navigate', { url: process.env.FIXTURE });
 		const pay = await callText('browser_click', {
-			ref: refOf(opened.text, /button "Paga 48,90 €"/),
+			ref: refOf(opened.text, /button "Pay €48\.90"/),
 			intent: 'Pay the ticket from the chat'
 		});
 		const approvalId = /Approval id: ([\w-]+)/.exec(pay.text)?.[1];
@@ -387,24 +387,24 @@ function refOf(snapshot: string, pattern: RegExp): string {
 /** A checkout page (FIXTURE=http://…/checkout.html): the guard, approvals, handoff, human input */
 async function guardFlows(fixture: string) {
 	const opened = await callText('browser_navigate', { url: fixture });
-	assert(opened.text.includes('Il tuo viaggio'), `fixture opened: ${opened.text.slice(0, 300)}`);
+	assert(opened.text.includes('Your trip'), `fixture opened: ${opened.text.slice(0, 300)}`);
 	step('fixture checkout page opened');
 
 	// Ordinary actions run
 	const typed = await callText('browser_type', {
-		ref: refOf(opened.text, /textbox "Cerca destinazione"/),
-		text: 'Milano',
+		ref: refOf(opened.text, /textbox "Search destination"/),
+		text: 'Rome',
 		submit: true
 	});
 	assert(
-		!typed.isError && typed.text.includes('Cercato: Milano'),
+		!typed.isError && typed.text.includes('Searched: Rome'),
 		`typing + Enter in a search form runs: ${typed.text.slice(0, 400)}`
 	);
 	step('type + submit in a search form ran');
 	const details = await callText('browser_click', {
-		ref: refOf(typed.text, /link "Dettagli tariffa"/)
+		ref: refOf(typed.text, /link "Fare details"/)
 	});
-	assert(details.text.includes('Dettagli aperti'), 'harmless link click runs');
+	assert(details.text.includes('Details opened'), 'harmless link click runs');
 	step('harmless click ran without approval');
 
 	// Secrets are the human's
@@ -420,14 +420,14 @@ async function guardFlows(fixture: string) {
 
 	// Paying needs the owner's approval, given on the relay site
 	const pay = await callText('browser_click', {
-		ref: refOf(details.text, /button "Paga 48,90 €"/),
-		intent: 'Pay the Frecciarossa 9512 ticket, €48.90'
+		ref: refOf(details.text, /button "Pay €48\.90"/),
+		intent: 'Pay the train ticket, €48.90'
 	});
 	const approvalId = /Approval id: ([\w-]+)/.exec(pay.text)?.[1];
 	assert(approvalId, `the pay click waits for approval: ${pay.text}`);
 	step(`pay click stopped by the guard (approval ${approvalId.slice(0, 8)}…)`);
 	const stillPending = await callText('browser_read');
-	assert(!stillPending.text.includes('PAGATO'), 'nothing was paid before the approval');
+	assert(!stillPending.text.includes('PAID'), 'nothing was paid before the approval');
 
 	const waiting = callText('browser_approval', { approvalId });
 	await page.goto(`${RELAY}/approvals/${approvalId}`);
@@ -436,7 +436,7 @@ async function guardFlows(fixture: string) {
 	await page.getByRole('button', { name: 'Approve' }).click();
 	const outcome = await waiting;
 	assert(
-		outcome.text.includes('Approved by the owner and done') && outcome.text.includes('PAGATO'),
+		outcome.text.includes('Approved by the owner and done') && outcome.text.includes('PAID'),
 		`approved action ran: ${outcome.text.slice(0, 400)}`
 	);
 	step('owner approved on the site → the parked action ran, agent got the new page');
@@ -444,7 +444,7 @@ async function guardFlows(fixture: string) {
 	// A second approval, rejected: the agent is told not to retry
 	await callText('browser_navigate', { history: 'reload' });
 	const again = await callText('browser_snapshot');
-	const pay2 = await callText('browser_click', { ref: refOf(again.text, /button "Paga 48,90 €"/) });
+	const pay2 = await callText('browser_click', { ref: refOf(again.text, /button "Pay €48\.90"/) });
 	const secondId = /Approval id: ([\w-]+)/.exec(pay2.text)?.[1]!;
 	const waiting2 = callText('browser_approval', { approvalId: secondId });
 	await page.goto(`${RELAY}/approvals/${secondId}`);
@@ -452,15 +452,15 @@ async function guardFlows(fixture: string) {
 	const rejected = await waiting2;
 	assert(rejected.text.includes('rejected'), `rejection reported: ${rejected.text}`);
 	const after = await callText('browser_read');
-	assert(!after.text.includes('PAGATO'), 'a rejected action never runs');
+	assert(!after.text.includes('PAID'), 'a rejected action never runs');
 	step('rejected approval: the action never ran');
 
 	// Handoff: the owner logs in from the live view, typing with the real keyboard, then hands back
 	const handoff = callText('browser_handoff', { reason: 'Log in with your password' });
-	await page.goto(`${RELAY}/m/casa/live`);
+	await page.goto(`${RELAY}/m/home/live`);
 	await page.getByText('Your turn: Log in with your password').waitFor();
 	const blocked = await callText('browser_click', {
-		ref: refOf(again.text, /link "Dettagli tariffa"/)
+		ref: refOf(again.text, /link "Fare details"/)
 	});
 	assert(
 		blocked.isError && blocked.text.includes('handoff'),
@@ -499,7 +499,7 @@ async function guardFlows(fixture: string) {
 if (process.env.HOST_URL) await panelFlows(process.env.HOST_URL);
 
 // The live page renders for the owner
-await page.goto(`${RELAY}/m/casa/live`);
+await page.goto(`${RELAY}/m/home/live`);
 await page.waitForTimeout(4000);
 if (SHOTS) await page.screenshot({ path: `${SHOTS}/live.png` });
 await page.goto(`${RELAY}/`);
@@ -531,7 +531,7 @@ async function touchKeyboardFlows(fixture: string) {
 	});
 	const mobile = await phone.newPage();
 	mobile.setDefaultTimeout(90_000);
-	await mobile.goto(`${RELAY}/m/casa/live`);
+	await mobile.goto(`${RELAY}/m/home/live`);
 	const canvas = mobile.locator('canvas');
 	await canvas.waitFor();
 	await mobile.waitForTimeout(4000); // first frame and the fields scan
@@ -542,13 +542,17 @@ async function touchKeyboardFlows(fixture: string) {
 	const keyboardOpen = () => mobile.evaluate(() => document.activeElement?.tagName === 'TEXTAREA');
 	await mobile.touchscreen.tap(left + 200 * scale, top + 212 * scale); // the Email field
 	assert(await keyboardOpen(), 'a tap on a remote text field focuses the hidden field (keyboard)');
+	// The mouse events a phone emulates after the tap must not steal the focus (iOS closed the
+	// keyboard right after opening it)
+	await mobile.waitForTimeout(500);
+	assert(await keyboardOpen(), 'the keyboard stays open after the tap');
 	await mobile.keyboard.type('mobile@example.com');
 	await mobile.waitForTimeout(1000);
 	if (SHOTS) await mobile.screenshot({ path: `${SHOTS}/phone.png` });
 	await mobile.touchscreen.tap(left + 900 * scale, top + 600 * scale); // empty page area
 	assert(!(await keyboardOpen()), 'a tap elsewhere closes the keyboard');
 
-	// Fit to the phone: the home browser lays the page out for a portrait screen
+	// Fit to the phone: the machine's browser lays the page out for a portrait screen
 	const viewportOf = async () => {
 		const shot = await callText('browser_screenshot');
 		const match = /\((\d+)×(\d+) CSS px\)/.exec(shot.text);
@@ -586,6 +590,25 @@ async function touchKeyboardFlows(fixture: string) {
 	assert(/scale\(([2-9]|[1-9]\.\d)/.test(transform), `pinch zooms the view: "${transform}"`);
 	const unchanged = await viewportOf();
 	assert(unchanged?.width === fittedSize.width, 'the pinch did not touch the page');
+	// Pinching back out returns the view to 1×, and the phone's page itself never zoomed
+	await touch('touchStart', 100);
+	for (const spread of [80, 60, 40, 20, 10]) await touch('touchMove', spread);
+	await touch('touchEnd', 0);
+	const unzoomed = await canvas.evaluate((element) => (element as HTMLElement).style.transform);
+	assert(unzoomed === '', `pinching out returns to 1×: "${unzoomed}"`);
+	const pageScale = await mobile.evaluate(() => window.visualViewport?.scale ?? 1);
+	assert(pageScale === 1, `the phone's page was not zoomed (${pageScale})`);
+
+	// The fit outlives a dropped connection (a phone app switch, a reload): it is sent again
+	await mobile.reload();
+	await mobile.locator('canvas').waitFor();
+	await mobile.waitForTimeout(3000);
+	const refitted = await viewportOf();
+	assert(
+		refitted?.width === fittedSize.width && refitted.height === fittedSize.height,
+		`fit re-applied after a reconnect: ${JSON.stringify(refitted)}`
+	);
+	await mobile.getByRole('button', { name: 'Back to the browser window size' }).waitFor();
 
 	// Full screen (on iPhone: the view fills the screen, no Fullscreen API needed)
 	await mobile.getByRole('button', { name: 'Full screen' }).click();
@@ -603,6 +626,23 @@ async function touchKeyboardFlows(fixture: string) {
 		restored?.width === initialSize?.width && restored?.height === initialSize?.height,
 		`back to the window size: ${JSON.stringify(restored)} (was ${JSON.stringify(initialSize)})`
 	);
+
+	// Page zoom of the machine's browser (like Ctrl +/− there), then back to 100%
+	await mobile.getByRole('button', { name: 'More controls' }).click();
+	await mobile.getByRole('button', { name: 'Page zoom in' }).click();
+	await mobile.waitForTimeout(2000);
+	const zoomed = await viewportOf();
+	assert(
+		zoomed && initialSize && zoomed.width < initialSize.width,
+		`page zoom in lays the page out narrower: ${JSON.stringify(zoomed)}`
+	);
+	await mobile.getByRole('button', { name: 'Reset page zoom' }).click();
+	await mobile.waitForTimeout(2000);
+	const unzoomedPage = await viewportOf();
+	assert(
+		unzoomedPage?.width === initialSize?.width,
+		`page zoom back to 100%: ${JSON.stringify(unzoomedPage)}`
+	);
 	await phone.close();
 	await new Promise((done) => setTimeout(done, 9000));
 	const typed = await callText('browser_snapshot');
@@ -611,37 +651,39 @@ async function touchKeyboardFlows(fixture: string) {
 		`soft-keyboard text reached the page: ${typed.text.slice(0, 600)}`
 	);
 	step('phone: tap on a field opens the keyboard, typing reaches the page, tap outside closes it');
-	step('phone: fit to screen (portrait viewport), local pinch zoom, full screen, back to window');
+	step(
+		'phone: fit to screen (portrait viewport, kept across a reconnect), local pinch zoom in and out, full screen, page zoom, back to window'
+	);
 }
 
 /**
- * Machines, like Toolkien's workspaces: machine_list shows them, machine_switch changes the one
+ * Machines: machine_list shows them, machine_switch changes the one
  * this client drives (approving the tool call is the confirmation: no extra round).
  */
 async function machineFlows() {
 	const listed = await callText('machine_list');
 	assert(
-		listed.text.includes('Active machine: Casa (casa)') &&
-			/Ufficio \(ufficio\): offline/.test(listed.text),
+		listed.text.includes('Active machine: Home (home)') &&
+			/Office \(office\): offline/.test(listed.text),
 		`machine_list: ${listed.text}`
 	);
-	step('machine_list: Casa active and online, Ufficio offline');
+	step('machine_list: Home active and online, Office offline');
 
-	const switched = await callText('machine_switch', { machine: 'ufficio' });
+	const switched = await callText('machine_switch', { machine: 'office' });
 	assert(
-		switched.text.includes('Switched to Ufficio (ufficio) (offline right now)'),
+		switched.text.includes('Switched to Office (office) (offline right now)'),
 		`switch: ${switched.text}`
 	);
 	const offline = await callText('browser_snapshot');
 	assert(
-		offline.isError && offline.text.startsWith('Machine: Ufficio') && /offline/i.test(offline.text),
-		`tools now drive Ufficio: ${offline.text}`
+		offline.isError && offline.text.startsWith('Machine: Office') && /offline/i.test(offline.text),
+		`tools now drive Office: ${offline.text}`
 	);
-	step('machine_switch to Ufficio: tools now drive it (offline)');
+	step('machine_switch to Office: tools now drive it (offline)');
 
-	const back = await callText('machine_switch', { machine: 'casa' });
-	assert(back.text.includes('Switched to Casa (casa).'), `back: ${back.text}`);
+	const back = await callText('machine_switch', { machine: 'home' });
+	assert(back.text.includes('Switched to Home (home).'), `back: ${back.text}`);
 	const list = await callText('machine_list');
-	assert(list.text.includes('Active machine: Casa (casa)'), `back on Casa: ${list.text}`);
-	step('machine_switch back to Casa');
+	assert(list.text.includes('Active machine: Home (home)'), `back on Home: ${list.text}`);
+	step('machine_switch back to Home');
 }

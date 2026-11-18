@@ -15,9 +15,12 @@
 			variant: {
 				card: { root: 'rounded-lg border bg-card', header: 'px-4 pt-3', body: 'p-4' },
 				plain: { root: 'gap-2' },
-				flush: { root: 'overflow-hidden rounded-lg border bg-card', header: 'border-b px-4 py-2.5' }
+				flush: {
+					root: 'overflow-hidden rounded-lg border bg-card',
+					header: 'items-center border-b px-4 py-2'
+				}
 			},
-			/** `danger` frames destructive settings (delete workspace) */
+			/** `danger` frames destructive settings (delete a machine) */
 			tone: { default: '', danger: { root: 'border-destructive/40', title: 'text-destructive' } }
 		},
 		defaultVariants: { variant: 'card', tone: 'default' }

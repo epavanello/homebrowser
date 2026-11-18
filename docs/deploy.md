@@ -1,126 +1,143 @@
-# Deploy
+# Deployment
 
-Due pezzi dello stesso repo: il **relay** sul VPS (Coolify builda l'immagine da solo) e un
-**demone** per ogni macchina (Pi di casa, Mac dell'ufficio…), nativo o in Docker, senza porte
-aperte. I demoni si collegano al relay; l'ordine di avvio non conta.
+Two parts from the same repo: the **relay** on a VPS, and a **daemon** on each machine (native or
+Docker, with no open port). Daemons connect to the relay, so the start order does not matter.
 
-## 1. Relay su Coolify (VPS)
+## 1. Relay on Coolify
 
-1. Metti il repo su GitHub (privato va bene) e collegalo a Coolify.
+1. Push the repo to GitHub (private is fine) and connect it to Coolify.
 2. **Project → New resource → Public/Private repository**, branch `main`.
-3. **Build pack: Docker Compose**, compose file `/compose.relay.yml`. *Raw Compose Deployment*
-   resta **OFF** (serve la modalità normale per le variabili magiche e il dominio automatico).
-4. **Domains**: Coolify propone un dominio dal wildcard del server; per usare il tuo
-   (`https://browser.tuodominio.it`) impostalo sul servizio `relay` con la porta:
-   `https://browser.tuodominio.it:3000`. Crea il record DNS verso il VPS.
-5. **Deploy.** Al primo deploy Coolify genera e conserva:
-   | Variabile | Cosa | Ti serve per |
-   | --- | --- | --- |
-   | `SERVICE_URL_RELAY_3000` | URL pubblico → diventa `ORIGIN` | Claude, i demoni |
-   | `SERVICE_BASE64_64_AUTHSECRET` | `BETTER_AUTH_SECRET` | — |
-   | `SERVICE_PASSWORD_OWNERKEY` | `SETUP_TOKEN`, la **chiave owner** | `/setup`, recupero |
+3. **Build pack: Docker Compose**, compose file `/compose.relay.yml`. Leave _Raw Compose
+   Deployment_ **off**: the normal mode is needed for the magic variables and the automatic
+   domain.
+4. **Domains**: Coolify suggests a domain from the server's wildcard. To use your own, set it on
+   the `relay` service with the port, for example `https://browser.example.com:3000`, and point a
+   DNS record at the VPS.
+5. **Deploy.** On the first deploy Coolify generates and keeps:
 
-   Li leggi in **Environment Variables**. Coolify mette la porta nell'URL generato
-   (`https://host:3000`): il relay la toglie da solo, ma puoi anche impostare `ORIGIN` esplicito
-   (`https://browser.tuodominio.it`). Puoi anche sovrascriverli impostando direttamente
-   `ORIGIN`, `BETTER_AUTH_SECRET`, `SETUP_TOKEN`. I token dei demoni non sono qui: sono per
-   macchina, nella pagina *Machines* del relay.
-6. Opzionali: `APPROVALS_IN_CHAT=false` (approvi solo sul sito, vedi
-   [sicurezza](security.md)), `APPROVAL_TTL_MINUTES` (10), `HUMAN_CONTROL_SECONDS` (8),
-   `OWNER_EMAIL` (solo un identificativo).
-7. Apri `https://<relay>/setup`, incolla la chiave owner, poi in *Settings* **aggiungi una
-   passkey** (Face ID / Touch ID / Windows Hello). Da quel momento accedi con la passkey; la
-   chiave owner resta come recupero (5 tentativi sbagliati ogni 15 minuti per IP).
+   | Variable                       | Becomes                      | Used for              |
+   | ------------------------------ | ---------------------------- | --------------------- |
+   | `SERVICE_URL_RELAY_3000`       | `ORIGIN`, the public URL     | MCP clients, daemons  |
+   | `SERVICE_BASE64_64_AUTHSECRET` | `BETTER_AUTH_SECRET`         | sessions and tokens   |
+   | `SERVICE_PASSWORD_OWNERKEY`    | `SETUP_TOKEN`, the owner key | `/setup` and recovery |
 
-Il database (SQLite) vive nel volume `relay-data`; le migrazioni girano a ogni avvio. Il
-container è `read_only`, senza capability, con 512 MB di memoria.
+   Read them under **Environment Variables**. Coolify puts the port in the generated URL
+   (`https://host:3000`); the relay strips it, or you can set `ORIGIN` explicitly
+   (`https://browser.example.com`). Setting `ORIGIN`, `BETTER_AUTH_SECRET` or `SETUP_TOKEN`
+   directly overrides the generated values. Daemon tokens are not here: they are per machine, on
+   the relay's _Machines_ page.
 
-WebSocket: Traefik (proxy di Coolify) le inoltra senza configurazione. Health check: `/health`.
+6. Optional: `APPROVALS_IN_CHAT=false` (approve only on the website, see
+   [security](security.md)), `APPROVAL_TTL_MINUTES` (default 10), `HUMAN_CONTROL_SECONDS`
+   (default 8), `OWNER_EMAIL` (an identifier only; no email is sent).
+7. Open `https://<relay>/setup`, paste the owner key, then **add a passkey** in _Settings_ (Face
+   ID, Touch ID, Windows Hello). From then on you sign in with the passkey. The owner key remains
+   for recovery, limited to 5 wrong attempts per 15 minutes per IP.
 
-### Senza Coolify
+The SQLite database lives in the `relay-data` volume; migrations run on every start. The container
+is `read_only`, drops all capabilities, and is limited to 512 MB of memory. Traefik (Coolify's
+proxy) forwards WebSockets without extra configuration. Health check: `/health`.
+
+### Without Coolify
 
 ```bash
-cp deploy/relay.env.example .env     # compila ORIGIN e i segreti
+cp deploy/relay.env.example .env     # fill in ORIGIN and the secrets
 docker compose -f compose.relay.yml up -d --build
 ```
 
-e un reverse proxy con TLS verso `127.0.0.1:3480` (Caddy: `reverse_proxy 127.0.0.1:3480`), che
-inoltri anche gli upgrade WebSocket (Caddy lo fa da solo) e imposti `X-Real-IP`.
+Then put a TLS reverse proxy in front of `127.0.0.1:3480` (Caddy:
+`reverse_proxy 127.0.0.1:3480`). It must forward WebSocket upgrades (Caddy does by default) and
+set `X-Real-IP`.
 
-## 2. Le macchine e i loro demoni
+## 2. Machines and daemons
 
-Nel relay: **Machines → Add machine**, un nome ("Raspberry Pi di casa"). Compaiono le due righe
-per il `.env` del demone, con il token (`hb_…`) **mostrato una volta sola**. Dalla pagina della
-macchina puoi rigenerarlo (il demone col token vecchio si scollega), rinominarla o eliminarla.
+In the relay: **Machines → Add machine** and give it a name. The page shows the lines for the
+daemon's `.env`, with the token (`hb_…`) **shown once**. From the machine's page you can
+regenerate the token (a daemon with the old token is disconnected), rename the machine or delete
+it.
 
-Il demone si configura in `daemon/.env` (vedi `daemon/.env.example`): `RELAY_URL`,
-`DAEMON_TOKEN` e `DAEMON_MODE` — `native` (default, più leggero e veloce) o `docker` (più
-isolato). `pnpm daemon:install`, `daemon:status`, `daemon:logs`, `daemon:uninstall` valgono per
-entrambi.
+The daemon's configuration is always `daemon/.env`, copied from `daemon/.env.example`:
+`RELAY_URL`, `DAEMON_TOKEN` and `DAEMON_MODE`, which is `native` (default, lighter and faster) or
+`docker` (more isolated). `pnpm daemon:install`, `daemon:status`, `daemon:logs` and
+`daemon:uninstall` work in both modes.
 
-### Nativo (default, consigliato su Pi e Mac)
+### Native (default)
 
-Requisiti: Node 24+, pnpm, Google Chrome (o Chromium). Su Linux senza monitor: Xvfb.
+Requirements: Node 24+, pnpm, Google Chrome or Chromium, and Xvfb on Linux.
 
 ```bash
 git clone <repo> homebrowser && cd homebrowser && pnpm install
-cp daemon/.env.example daemon/.env       # incolla RELAY_URL e DAEMON_TOKEN della macchina
-sudo apt install xvfb                    # solo Linux senza display (un Pi senza monitor)
-pnpm daemon:install                      # controlla .env, browser e display, poi avvia il servizio
-pnpm daemon:logs                         # "[link] connected to wss://…/daemon"
+cp daemon/.env.example daemon/.env   # paste the machine's RELAY_URL and DAEMON_TOKEN
+sudo apt install xvfb                # Linux only
+pnpm daemon:install                  # checks .env, browser and display, then starts the service
+pnpm daemon:logs                     # "[link] connected to wss://…/daemon"
 ```
 
-- Su Linux il browser gira sempre su uno **Xvfb privato** a schermo intero, anche se la macchina
-  ha un desktop (il Pi con monitor): così non compare sullo schermo e non dipende dalla sessione
-  grafica. `START_XVFB=false` lo mostra invece come finestra sul desktop.
-- Linux: servizio systemd **utente** `homebrowser-daemon` (come i servizi `claude-rc-*`), con
-  `Restart=always`, `MemoryHigh=2G`. Per farlo partire al boot senza login:
-  `sudo loginctl enable-linger $USER`.
-- macOS: LaunchAgent `app.homebrowser.daemon`, log in `~/Library/Logs/homebrowser-daemon.log`.
-  Il browser è una finestra normale (non c'è Xvfb).
-- Il profilo (cookie, login) sta in `~/.local/share/homebrowser/profile` (Linux) o
-  `~/Library/Application Support/homebrowser/profile` (Mac). Niente password, carte o download.
-- Altri comandi: `pnpm daemon:status`, `pnpm daemon:uninstall` (il profilo resta).
-- Aggiornare: `git pull && pnpm install && systemctl --user restart homebrowser-daemon`.
-- Più isolamento: crea un utente dedicato (`sudo adduser --disabled-password homebrowser`),
-  clona il repo come quell'utente e lancia `pnpm daemon:install` da lì, con linger attivo per
-  quell'utente. Il browser non vedrà più i tuoi file.
+- **Linux**: the browser always runs full screen on a **private Xvfb**, even on a machine with a
+  desktop, so it never shows on the screen and does not depend on the graphical session.
+  `START_XVFB=false` shows it as a window on the desktop instead.
+- **Linux service**: systemd **user** service `homebrowser-daemon`, with `Restart=always` and
+  `MemoryHigh=2G`. To start it at boot without logging in: `sudo loginctl enable-linger $USER`.
+- **macOS service**: LaunchAgent `app.homebrowser.daemon`, logging to
+  `~/Library/Logs/homebrowser-daemon.log`. The browser is a normal window.
+- **Profile** (cookies, logins): `~/.local/share/homebrowser/profile` on Linux,
+  `~/Library/Application Support/homebrowser/profile` on macOS. No saved passwords or cards, no
+  downloads. `pnpm daemon:uninstall` keeps it.
+- **Update**: `git pull && pnpm install`, then restart the service
+  (`systemctl --user restart homebrowser-daemon` on Linux).
+- **More isolation**: create a dedicated user (`sudo adduser --disabled-password homebrowser`),
+  clone the repo as that user, run `pnpm daemon:install` from there, and enable linger for that
+  user. The browser then cannot see your files.
 
 ### Docker
 
+Set `DAEMON_MODE=docker` in `daemon/.env`, then:
+
 ```bash
-cp daemon/.env.example daemon/.env       # RELAY_URL, DAEMON_TOKEN e DAEMON_MODE=docker
-pnpm daemon:install                      # = docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build
+pnpm daemon:install   # runs: docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build
 ```
 
-Isolamento più forte e Chrome con le sue policy gestite, al prezzo di un'immagine da ~1,2 GB e di
-una build lenta su un Pi. Profilo nel volume `browser-data`.
+Stronger isolation and managed Chrome policies, at the cost of a ~1.2 GB image and a slow build
+on small machines. The profile lives in the `browser-data` volume. Remove a native service first
+(`pnpm daemon:uninstall` with `DAEMON_MODE=native`): the installer refuses to run both.
 
-### Opzioni del `.env` (entrambi i modi)
+### `.env` options (both modes)
 
-Risoluzione (`SCREEN_WIDTH`/`HEIGHT`), lingua (`BROWSER_LOCALE`), pagina iniziale (`HOME_URL`),
-`BLOCKED_HOSTS`, parole e host di pagamento extra per la guardia (`GUARD_CONFIRM_WORDS`,
-`GUARD_PAYMENT_HOSTS`), `BROWSER_PATH` per un browser non standard.
+| Variable                                     | Default                                 | Purpose                                                  |
+| -------------------------------------------- | --------------------------------------- | -------------------------------------------------------- |
+| `SCREEN_WIDTH`, `SCREEN_HEIGHT`              | `1280`, `800`                           | Browser window size                                      |
+| `BROWSER_LOCALE`                             | the machine's locale (Docker: `en-US`)  | Browser language                                         |
+| `TZ`                                         | the machine's time zone (Docker: `UTC`) | Time zone                                                |
+| `HOME_URL`                                   | `about:blank`                           | Start page                                               |
+| `BLOCKED_HOSTS`                              | none                                    | Hosts the agent may never open (subdomains included)     |
+| `GUARD_CONFIRM_WORDS`, `GUARD_PAYMENT_HOSTS` | none                                    | Extra words and payment hosts that require your approval |
+| `BROWSER_PATH`                               | Chrome, then Chromium in standard paths | A browser in a non-standard location                     |
+| `START_XVFB`                                 | on (Linux only)                         | `false` shows the browser on the desktop display         |
+| `FRAME_QUALITY`                              | `70`                                    | JPEG quality of the live view                            |
 
-## 3. Collegare Claude
+## 3. Connecting clients
 
-- **Claude (web, desktop, mobile)**: Impostazioni → Connettori → *Aggiungi connettore
-  personalizzato* → nome `Homebrowser`, URL `https://<relay>/mcp` → **Connetti**: si apre il
-  relay, accedi con la passkey, scegli **su quale macchina** parte e premi *Allow access*. La finestra di consenso mostra dove il
-  client ritorna (claude.ai): verificalo.
-- **Claude Code**: `claude mcp add --transport http homebrowser https://<relay>/mcp --scope user`,
-  poi `/mcp` → Authenticate.
-- In *Settings* del relay vedi i client collegati, la macchina di ciascuno, e puoi scollegarli
-  (effetto immediato). Dalla chat: «usa il Mac dell'ufficio» → `machine_switch` (approvi la tool
-  call come le altre).
+- **Claude (web, desktop, mobile)**: Settings → Connectors → _Add custom connector_ → name
+  `Homebrowser`, URL `https://<relay>/mcp` → **Connect**. The relay opens: sign in with your
+  passkey, choose **which machine** the client starts on, and press _Allow access_. The consent
+  page shows where the client returns to (claude.ai): check it.
+- **Claude Code**:
+  `claude mcp add --transport http homebrowser https://<relay>/mcp --scope user`, then `/mcp` →
+  Authenticate.
+- The relay's _Settings_ lists connected clients and the machine each one uses, and lets you
+  disconnect them (effective immediately). To change machine from the chat, ask the agent to
+  switch: it calls `machine_switch`, which you confirm like any other tool call.
 
-## 4. Verifica
+## 4. Verify
 
-Sul sito del relay, *Machines* mostra ogni macchina **Online** e *Live* la mostra in diretta. In
-chat chiedi «apri il browser di casa» (`browser_live`): il pannello appare nella conversazione.
+- `https://<relay>/` shows the public landing page when signed out; signed in, it opens
+  _Machines_.
+- _Machines_ shows each machine as **Online**, and _Live_ shows its browser.
+- In the chat, ask the agent to open the browser (`browser_live`): the panel appears in the
+  conversation.
 
-Test automatico (contro un relay di prova, da una macchina con Chrome; avvia lui il demone):
+Automated test against a test relay, from a machine with Chrome (it starts its own daemon):
 
 ```bash
-RELAY=http://localhost:5173 SETUP_TOKEN=<chiave owner> node daemon/scripts/smoke.ts
+RELAY=http://localhost:5173 SETUP_TOKEN=<owner key> node daemon/scripts/smoke.ts
 ```

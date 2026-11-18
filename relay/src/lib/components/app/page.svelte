@@ -17,8 +17,9 @@
 			variant: {
 				list: { root: 'max-w-none' },
 				detail: { root: 'max-w-6xl' },
-				form: { root: 'max-w-3xl' },
-				narrow: { root: 'max-w-xl', header: 'border-b-0 pb-0' }
+				// Narrower content, still aligned with the app bar's column
+				form: { root: 'max-w-6xl', body: 'max-w-3xl' },
+				narrow: { root: 'max-w-6xl', header: 'border-b-0 pb-0', body: 'max-w-xl' }
 			}
 		},
 		defaultVariants: { variant: 'list' }
@@ -50,7 +51,7 @@
 	const styles = $derived(pageVariants({ variant }));
 </script>
 
-<!-- App pages (workspace, approvals, invitations, admin) never belong in search results -->
+<!-- App pages never belong in search results -->
 <svelte:head>
 	<title>{title} · {brand.name}</title>
 	<meta name="robots" content="noindex, nofollow" />

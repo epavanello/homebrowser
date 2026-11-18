@@ -27,7 +27,7 @@ export function registerLiveApp(server: McpServer): void {
 		LIVE_APP_URI,
 		{
 			title: 'Live browser',
-			description: 'The home browser, live: watch, take over, approve.',
+			description: 'The browser, live: watch, take over, approve.',
 			mimeType: APP_MIME_TYPE,
 			_meta: appMeta()
 		},

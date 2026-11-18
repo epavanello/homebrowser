@@ -1,7 +1,6 @@
 /**
- * `machine_list` and `machine_switch`: which home browser this client drives. Like Toolkien's
- * workspace tools, without the extra confirmation round: approving the `machine_switch` call in
- * the client is the confirmation.
+ * `machine_list` and `machine_switch`: which of the user's browsers this client drives. Approving
+ * the `machine_switch` call in the client is the confirmation: there is no extra round.
  */
 import { ORIGIN } from '$app/env/private';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
@@ -26,12 +25,9 @@ function listText(machines: Machine[], active: Machine | null): string {
 		const state = status.online ? `online, ${status.browser ?? 'browser'}` : 'offline';
 		return `- ${label(machine)}: ${state}${machine.id === active?.id ? ' [active]' : ''}`;
 	});
-	return [
-		`Active machine: ${active ? label(active) : '(none)'}`,
-		``,
-		`Machines (home browsers):`,
-		...lines
-	].join('\n');
+	return [`Active machine: ${active ? label(active) : '(none)'}`, ``, `Machines:`, ...lines].join(
+		'\n'
+	);
 }
 
 export function registerMachineTools(server: McpServer, ctx: McpRequestContext): void {
@@ -40,7 +36,7 @@ export function registerMachineTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'List machines',
 			description:
-				"List the user's home browsers (machines: a Raspberry Pi at home, a Mac at the office, …) with their status, and show which one this client drives. Every browser_* tool works on the active machine.",
+				"List the user's machines (each runs one browser) with their status, and show which one this client drives. Every browser_* tool works on the active machine.",
 			inputSchema: z.object({}),
 			annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
 		},
@@ -58,7 +54,7 @@ export function registerMachineTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'Switch machine',
 			description:
-				'Make another of the user\'s machines the one this client drives. Use it only when the user asks to work on another machine ("use the office Mac"). Takes effect at once; logged.',
+				"Make another of the user's machines the one this client drives. Use it only when the user asks to work on another machine. Takes effect at once; logged.",
 			inputSchema: z.object({
 				machine: z
 					.string()

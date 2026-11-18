@@ -1,6 +1,5 @@
 /**
- * Machines: the user's home browsers (one daemon each). Toolkien's workspaces, applied to
- * daemons: every MCP client works on one active machine, chosen on the consent screen and
+ * Machines: the user's browsers (one daemon each). Every MCP client works on one active machine, chosen on the consent screen and
  * switched only with the human's confirmation (`machine_switch`, Settings).
  *
  * A machine authenticates its daemon with a random token, shown once and stored as SHA-256.
@@ -41,7 +40,7 @@ const toMachine = (row: typeof machine.$inferSelect): Machine => ({
 	browser: row.browser
 });
 
-/** `Raspberry Pi di casa` → `raspberry-pi-di-casa` */
+/** `Office laptop (2)` → `office-laptop-2` */
 export function slugify(name: string): string {
 	return (
 		name

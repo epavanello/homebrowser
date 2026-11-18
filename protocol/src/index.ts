@@ -1,8 +1,8 @@
 /**
- * Wire protocol between the relay (public, VPS) and the daemon (home, Raspberry Pi).
+ * Wire protocol between the relay (public, VPS) and the daemon (on each of the user's machines).
  *
  * The daemon dials OUT to the relay (`wss://<relay>/daemon`) with a bearer token: nothing on the
- * home network listens for connections. One WebSocket carries:
+ * user's network listens for connections. One WebSocket carries:
  * - JSON text frames: RPC calls from the relay (`call` → `result`), human input from the live
  *   view (`input`, fire-and-forget) and browser state pushed by the daemon (`state`);
  * - binary frames: screencast frames (JPEG), encoded with `encodeFrame` / `decodeFrame`.
@@ -167,10 +167,18 @@ export type HumanInput =
 	 * Fit the page viewport to the viewer's screen (CSS px), e.g. portrait on a phone; without a
 	 * size, back to the browser window. Lasts while someone watches.
 	 */
-	| { type: 'viewport'; width?: number; height?: number };
+	| { type: 'viewport'; width?: number; height?: number }
+	/**
+	 * Page zoom on the machine's browser, like Chrome's Ctrl +/−: the page lays out for a
+	 * smaller (or larger) viewport, drawn bigger. 1 is normal. Lasts while someone watches.
+	 */
+	| { type: 'zoom'; level: number };
 
 /** Bounds of a fitted viewport (CSS px) */
 export const VIEWPORT_LIMITS = { min: 320, max: 1920 } as const;
+
+/** Page zoom steps (Chrome's own) */
+export const ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
 
 // ─── Wire messages ──────────────────────────────────────────────────────────────────────────
 

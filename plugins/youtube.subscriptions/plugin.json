@@ -1,0 +1,175 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "youtube.subscriptions",
+	"version": 1,
+	"draft": true,
+	"title": "Latest videos from the YouTube channels you subscribe to",
+	"description": "Reads the owner's YouTube subscriptions feed (youtube.com/feed/subscriptions; needs the owner logged in to YouTube; read only). Returns the latest videos, newest first as YouTube orders them, each with title, channel (name, link, picture), thumbnail, duration, views and age as YouTube shows them (\"941K\", \"2h ago\"), and whether it is live. Shorts are skipped unless shorts: true. Reads the page itself (its JSON is too large for scripts), scrolling for more: about 30 videos per screen.",
+	"category": "media",
+	"tags": ["youtube", "subscriptions", "feed", "videos"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff0000",
+	"hosts": ["youtube.com", "ytimg.com", "ggpht.com", "googleusercontent.com"],
+	"prompts": [
+		"What's new from my YouTube subscriptions?",
+		"List today's videos from the channels I follow on YouTube",
+		"Anything live right now in my YouTube subscriptions?"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"properties": {
+			"count": {
+				"type": "integer",
+				"description": "Videos to return",
+				"minimum": 1,
+				"maximum": 100,
+				"default": 20
+			},
+			"shorts": {
+				"type": "boolean",
+				"description": "Include Shorts",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["returned", "videos"],
+		"properties": {
+			"returned": {
+				"type": "integer"
+			},
+			"videos": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"url": {
+							"type": "string"
+						},
+						"kind": {
+							"type": "string",
+							"description": "video, short or live",
+							"enum": ["video", "short", "live"]
+						},
+						"title": {
+							"type": "string"
+						},
+						"thumbnail": {
+							"type": "string",
+							"description": "i.ytimg.com"
+						},
+						"duration": {
+							"type": ["string", "null"],
+							"description": "m:ss, for videos"
+						},
+						"views": {
+							"type": ["string", "null"],
+							"description": "As YouTube shows it (\"941K\", \"2.3K watching\")"
+						},
+						"published": {
+							"type": ["string", "null"],
+							"description": "As YouTube shows it (\"2h ago\")"
+						},
+						"channel": {
+							"type": ["string", "null"]
+						},
+						"channelUrl": {
+							"type": ["string", "null"]
+						},
+						"avatar": {
+							"type": ["string", "null"],
+							"description": "Channel picture"
+						}
+					},
+					"required": ["id", "url", "kind", "title", "thumbnail"]
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "List",
+		"items": "$.videos",
+		"empty": "No videos",
+		"item": {
+			"type": "Card",
+			"children": [
+				{
+					"type": "Header",
+					"title": "$.channel",
+					"subtitle": "{$.views} · {$.published}",
+					"image": "$.avatar",
+					"link": "$.url",
+					"profile": "$.channelUrl"
+				},
+				{
+					"type": "Images",
+					"src": "$.thumbnail",
+					"size": "md"
+				},
+				{
+					"type": "Text",
+					"value": "$.title",
+					"tone": "strong"
+				},
+				{
+					"type": "Stack",
+					"direction": "row",
+					"children": [
+						{
+							"type": "Badge",
+							"value": "$.kind"
+						},
+						{
+							"type": "Badge",
+							"value": "$.duration"
+						}
+					]
+				}
+			]
+		}
+	},
+	"example": {
+		"input": {
+			"count": 2
+		},
+		"output": {
+			"returned": 2,
+			"videos": [
+				{
+					"id": "aBcDeF12345",
+					"url": "https://www.youtube.com/watch?v=aBcDeF12345",
+					"kind": "video",
+					"title": "I built a keyboard from scratch (and regret nothing)",
+					"channel": "Pixel Kitchen",
+					"channelUrl": "https://www.youtube.com/@pixelkitchen",
+					"avatar": "media/avatar-pixel.svg",
+					"thumbnail": "media/thumb-keyboard.svg",
+					"duration": "18:42",
+					"views": "12K",
+					"published": "3h ago"
+				},
+				{
+					"id": "gHiJkL67890",
+					"url": "https://www.youtube.com/watch?v=gHiJkL67890",
+					"kind": "video",
+					"title": "Ridge run at sunrise: 21 km, one thermos",
+					"channel": "Trail Notes",
+					"channelUrl": "https://www.youtube.com/@trailnotes",
+					"avatar": "media/avatar-trail.svg",
+					"thumbnail": "media/thumb-trail.svg",
+					"duration": "9:05",
+					"views": "3.4K",
+					"published": "1d ago"
+				}
+			]
+		}
+	}
+}

@@ -1,0 +1,228 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "youtube.channel",
+	"version": 1,
+	"draft": true,
+	"title": "A YouTube channel: name, subscribers, description and latest videos, Shorts or lives",
+	"description": "Reads one YouTube channel page (works without login; read only): name, @handle, verification, subscriber and video counts as YouTube shows them (\"15.1M\"), the description's first lines, picture, and the latest uploads of the chosen tab (videos, shorts or streams), each with title, thumbnail, duration, views and age. Give @handle, a channel id (UC…) or the channel's link.",
+	"category": "media",
+	"tags": ["youtube", "channel", "videos", "shorts"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff0000",
+	"hosts": ["youtube.com", "ytimg.com", "ggpht.com", "googleusercontent.com"],
+	"prompts": [
+		"What has @NASA uploaded on YouTube lately?",
+		"Show me the latest Shorts of <channel>",
+		"How many subscribers does this YouTube channel have? <link>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["channel"],
+		"properties": {
+			"channel": {
+				"type": "string",
+				"description": "@handle, channel id (UC…) or link",
+				"minLength": 2,
+				"maxLength": 300
+			},
+			"tab": {
+				"type": "string",
+				"enum": ["videos", "shorts", "streams"],
+				"default": "videos"
+			},
+			"count": {
+				"type": "integer",
+				"description": "Uploads to return",
+				"minimum": 1,
+				"maximum": 100,
+				"default": 20
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["channel", "tab", "returned", "videos"],
+		"properties": {
+			"channel": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": ["string", "null"]
+					},
+					"handle": {
+						"type": ["string", "null"]
+					},
+					"url": {
+						"type": "string"
+					},
+					"avatar": {
+						"type": ["string", "null"]
+					},
+					"verified": {
+						"type": "boolean"
+					},
+					"subscribers": {
+						"type": ["string", "null"]
+					},
+					"videos": {
+						"type": ["string", "null"],
+						"description": "Video count as shown"
+					},
+					"description": {
+						"type": ["string", "null"]
+					}
+				},
+				"required": ["url"]
+			},
+			"tab": {
+				"type": "string"
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"videos": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"url": {
+							"type": "string"
+						},
+						"kind": {
+							"type": "string",
+							"description": "video, short or live",
+							"enum": ["video", "short", "live"]
+						},
+						"title": {
+							"type": "string"
+						},
+						"thumbnail": {
+							"type": "string",
+							"description": "i.ytimg.com"
+						},
+						"duration": {
+							"type": ["string", "null"],
+							"description": "m:ss, for videos"
+						},
+						"views": {
+							"type": ["string", "null"],
+							"description": "As YouTube shows it (\"941K\", \"2.3K watching\")"
+						},
+						"published": {
+							"type": ["string", "null"],
+							"description": "As YouTube shows it (\"2h ago\")"
+						}
+					},
+					"required": ["id", "url", "kind", "title", "thumbnail"]
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Stack",
+		"children": [
+			{
+				"type": "Card",
+				"children": [
+					{
+						"type": "Header",
+						"title": "$.channel.name",
+						"subtitle": "{$.channel.handle} · {$.channel.subscribers} subscribers · {$.channel.videos} videos",
+						"image": "$.channel.avatar",
+						"link": "$.channel.url",
+						"profile": "$.channel.url"
+					},
+					{
+						"type": "Text",
+						"value": "$.channel.description",
+						"tone": "muted"
+					}
+				]
+			},
+			{
+				"type": "List",
+				"items": "$.videos",
+				"empty": "No uploads",
+				"item": {
+					"type": "Card",
+					"children": [
+						{
+							"type": "Images",
+							"src": "$.thumbnail",
+							"size": "md"
+						},
+						{
+							"type": "Header",
+							"title": "$.title",
+							"subtitle": "{$.views} · {$.published}",
+							"link": "$.url"
+						},
+						{
+							"type": "Stack",
+							"direction": "row",
+							"children": [
+								{
+									"type": "Badge",
+									"value": "$.kind"
+								},
+								{
+									"type": "Badge",
+									"value": "$.duration"
+								}
+							]
+						}
+					]
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"channel": "@pixelkitchen",
+			"count": 2
+		},
+		"output": {
+			"channel": {
+				"name": "Pixel Kitchen",
+				"handle": "@pixelkitchen",
+				"url": "https://www.youtube.com/@pixelkitchen",
+				"avatar": "media/avatar-pixel.svg",
+				"verified": false,
+				"subscribers": "84.2K",
+				"videos": "212",
+				"description": "Electronics projects for people who own more screwdrivers than plates."
+			},
+			"tab": "videos",
+			"returned": 2,
+			"videos": [
+				{
+					"id": "aBcDeF12345",
+					"url": "https://www.youtube.com/watch?v=aBcDeF12345",
+					"kind": "video",
+					"title": "I built a keyboard from scratch (and regret nothing)",
+					"thumbnail": "media/thumb-keyboard.svg",
+					"duration": "18:42",
+					"views": "12K views",
+					"published": "3 hours ago"
+				},
+				{
+					"id": "mNoPqR13579",
+					"url": "https://www.youtube.com/watch?v=mNoPqR13579",
+					"kind": "video",
+					"title": "Soldering 101: the five mistakes everyone makes",
+					"thumbnail": "media/thumb-solder.svg",
+					"duration": "11:20",
+					"views": "40K views",
+					"published": "1 week ago"
+				}
+			]
+		}
+	}
+}

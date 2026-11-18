@@ -1,0 +1,167 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "youtube.upload",
+	"version": 1,
+	"draft": true,
+	"title": "Upload a video to your YouTube channel: title, description, audience, visibility, tags",
+	"description": "ACTS: uploads one video to the owner's channel through YouTube Studio (needs the owner logged in to YouTube) and publishes it, or saves it as private or unlisted. The video (and an optional custom thumbnail) is a public https URL the browser downloads. YouTube's rules are checked before Studio is opened, with a message naming the problem: title 1-100 characters, description up to 5,000, no \"<\" or \">\", tags up to 500 characters in all, one video file, and the audience declaration madeForKids that YouTube requires for every upload (COPPA), plus visibility, chosen explicitly. alteredContent answers YouTube's question about realistic AI-altered content. The run waits for the upload to finish before saving (the tab closes at the end of the run): large files need a longer SCRIPT_TIMEOUT_SECONDS on the relay. A vertical video up to 3 minutes becomes a Short by itself. dryRun: true uploads the file as a Studio draft and fills the form without publishing (delete the draft in Studio if unwanted). Returns the video's link and id.",
+	"category": "media",
+	"tags": ["youtube", "upload", "video", "publish"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff0000",
+	"hosts": ["youtube.com", "ytimg.com", "ggpht.com", "googleusercontent.com"],
+	"prompts": [
+		"Upload <video url> to my YouTube channel as unlisted, titled <title>",
+		"Publish this video on YouTube with this description: <text>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["video", "title", "visibility", "madeForKids"],
+		"properties": {
+			"video": {
+				"type": "string",
+				"description": "Public https URL of the video file (.mp4, .mov, .webm)",
+				"pattern": "^https://",
+				"maxLength": 2000
+			},
+			"title": {
+				"type": "string",
+				"description": "1-100 characters, no < or >",
+				"minLength": 1,
+				"maxLength": 100
+			},
+			"description": {
+				"type": "string",
+				"description": "Up to 5,000 characters, no < or >",
+				"maxLength": 5000
+			},
+			"visibility": {
+				"type": "string",
+				"description": "Who can see it once saved",
+				"enum": ["private", "unlisted", "public"]
+			},
+			"madeForKids": {
+				"type": "boolean",
+				"description": "YouTube's audience declaration, required for every upload"
+			},
+			"tags": {
+				"type": "array",
+				"items": {
+					"type": "string",
+					"maxLength": 100
+				},
+				"description": "Up to 500 characters in all",
+				"maxItems": 50
+			},
+			"thumbnail": {
+				"type": "string",
+				"description": "Public https URL of a JPG/PNG (verified channels only)",
+				"pattern": "^https://",
+				"maxLength": 2000
+			},
+			"alteredContent": {
+				"type": "boolean",
+				"description": "Realistic content made or altered with AI (YouTube asks)",
+				"default": false
+			},
+			"dryRun": {
+				"type": "boolean",
+				"description": "Upload as a draft and fill the form, but do not publish",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["status", "id", "url", "title", "visibility"],
+		"properties": {
+			"status": {
+				"type": "string",
+				"description": "published (public), saved (private or unlisted) or dry_run",
+				"enum": ["published", "saved", "dry_run"]
+			},
+			"id": {
+				"type": ["string", "null"]
+			},
+			"url": {
+				"type": ["string", "null"]
+			},
+			"studioUrl": {
+				"type": ["string", "null"]
+			},
+			"title": {
+				"type": "string"
+			},
+			"visibility": {
+				"type": "string"
+			},
+			"madeForKids": {
+				"type": "boolean"
+			},
+			"thumbnail": {
+				"type": ["string", "null"]
+			},
+			"notes": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Images",
+				"src": "$.thumbnail",
+				"size": "md"
+			},
+			{
+				"type": "Header",
+				"title": "$.title",
+				"subtitle": "{$.visibility} · {$.status}",
+				"link": "$.url"
+			},
+			{
+				"type": "Link",
+				"href": "$.studioUrl",
+				"label": "Open in YouTube Studio"
+			},
+			{
+				"type": "List",
+				"items": "$.notes",
+				"item": {
+					"type": "Text",
+					"value": "$",
+					"tone": "muted"
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"video": "https://cdn.example.com/keyboard-build.mp4",
+			"title": "I built a keyboard from scratch (and regret nothing)",
+			"description": "Parts, mistakes and the final sound test.",
+			"visibility": "unlisted",
+			"madeForKids": false,
+			"tags": ["keyboard", "diy"]
+		},
+		"output": {
+			"status": "saved",
+			"id": "aBcDeF12345",
+			"url": "https://youtu.be/aBcDeF12345",
+			"studioUrl": "https://studio.youtube.com/video/aBcDeF12345/edit",
+			"title": "I built a keyboard from scratch (and regret nothing)",
+			"visibility": "unlisted",
+			"madeForKids": false,
+			"thumbnail": "media/thumb-keyboard.svg",
+			"notes": []
+		}
+	}
+}

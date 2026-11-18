@@ -28,6 +28,7 @@
 				source={plugin.source}
 				author={plugin.author}
 				state={plugin.state}
+				draft={plugin.draft}
 				hasView={plugin.hasView}
 				runCount={plugin.runCount}
 				href={resolve('/(app)/plugins/[name]', { name: plugin.name })}

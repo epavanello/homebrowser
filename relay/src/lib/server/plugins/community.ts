@@ -124,3 +124,11 @@ export function communityPlugins(): Map<string, CommunityPlugin> {
 }
 
 export const communityPlugin = (name: string) => communityPlugins().get(name) ?? null;
+
+/** A draft (`"draft": true`): bundled, but off until the owner enables it, and never public */
+export const isDraft = (plugin: CommunityPlugin | null | undefined) =>
+	plugin?.manifest.draft === true;
+
+/** The community plugins anyone may see (the directory, the landing, the sitemap): no drafts */
+export const publicCommunityPlugins = () =>
+	[...communityPlugins().values()].filter((plugin) => !isDraft(plugin));

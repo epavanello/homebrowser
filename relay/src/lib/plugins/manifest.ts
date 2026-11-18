@@ -57,6 +57,12 @@ export const manifestSchema = z
 			.int()
 			.min(1)
 			.describe('Bump it in every pull request that changes the plugin (forks record it).'),
+		draft: z
+			.boolean()
+			.optional()
+			.describe(
+				'true: a draft, bundled but off until each owner enables it, marked "Draft" in the app and left out of the public directory, sitemap and llms.txt. Remove it once the plugin is tested.'
+			),
 		title: z.string().min(1).max(120).describe('One line: what it does.'),
 		description: z
 			.string()

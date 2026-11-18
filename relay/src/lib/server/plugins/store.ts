@@ -5,6 +5,8 @@
  * - the owner's **own** plugins, in the database: one row per plugin, one immutable row per
  *   saved version. Agents add versions (`plugin_save`); the owner activates, disables, edits and
  *   deletes them on the site.
+ * A community **draft** (`"draft": true` in its manifest) is off until the owner enables it: with
+ * no row, or a row created by something else than the owner's choice, it stays disabled.
  * A version saved under a community plugin's name is a **fork**: the community version keeps
  * running until the owner activates one of theirs, and deleting the fork brings it back.
  */
@@ -12,7 +14,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { plugin, pluginVersion, type PluginAuthor } from '#lib/server/db/schema/index.ts';
 import type { PluginCategory } from '#lib/plugins/manifest.ts';
-import { communityPlugin, communityPlugins, type CommunityPlugin } from './community.ts';
+import { communityPlugin, communityPlugins, isDraft, type CommunityPlugin } from './community.ts';
 import type { PluginDraft, PluginExample } from './draft.ts';
 import type { JsonSchema } from './schemas.ts';
 
@@ -70,10 +72,20 @@ export function runnableRef(entry: Entry): VersionRef | null {
 	return entry.row && entry.row.latestVersion > 0 ? entry.row.latestVersion : null;
 }
 
+/**
+ * Whether agents may run it: the owner's switch when they have a row, otherwise the default of
+ * its kind (community drafts start disabled, everything else enabled)
+ */
+export const isDisabled = (entry: Pick<Entry, 'row' | 'community'>): boolean =>
+	entry.row ? entry.row.disabled : isDraft(entry.community);
+
+/** A community draft: untested, off until the owner enables it */
+export const isCommunityDraft = (entry: Pick<Entry, 'community'>) => isDraft(entry.community);
+
 /** `active`, `review` (a newer version of theirs waits), `draft` (never activated), `disabled` */
 export function stateOf(entry: Entry): PluginState {
 	const { row } = entry;
-	if (row?.disabled) return 'disabled';
+	if (isDisabled(entry)) return 'disabled';
 	if (!row || row.latestVersion === 0) return 'active';
 	if (row.activeVersion === null) return entry.community ? 'review' : 'draft';
 	return row.latestVersion > row.activeVersion ? 'review' : 'active';
@@ -82,8 +94,13 @@ export function stateOf(entry: Entry): PluginState {
 /** The words agents read about a plugin's state */
 export function statusLine(entry: Entry): string {
 	const { row } = entry;
-	if (row?.disabled) return 'disabled';
-	const community = entry.community ? `community v${entry.community.manifest.version}` : '';
+	const draft = isCommunityDraft(entry)
+		? ' draft (untested; the owner enables it on the relay)'
+		: '';
+	if (isDisabled(entry)) return `disabled${draft}`;
+	const community = entry.community
+		? `community${draft ? ' draft' : ''} v${entry.community.manifest.version}`
+		: '';
 	if (!row || row.latestVersion === 0) return `active ${community}`;
 	if (row.activeVersion === null) {
 		return entry.community
@@ -211,13 +228,13 @@ const coversHost = (pluginHosts: string[], host: string) =>
 export async function pluginsForHost(userId: string, host: string) {
 	const rows = await listPlugins(userId);
 	return rows.filter(
-		({ entry, spec }) => !entry.row?.disabled && coversHost(spec.hosts, host.toLowerCase())
+		({ entry, spec }) => !isDisabled(entry) && coversHost(spec.hosts, host.toLowerCase())
 	);
 }
 
 /** One line per enabled plugin, for the server instructions (at most `max`) */
 export async function pluginCatalog(userId: string, max = 20): Promise<string> {
-	const rows = (await listPlugins(userId)).filter(({ entry }) => !entry.row?.disabled);
+	const rows = (await listPlugins(userId)).filter(({ entry }) => !isDisabled(entry));
 	if (!rows.length) return '';
 	const lines = rows
 		.slice(0, max)
@@ -269,7 +286,13 @@ export async function listVersions(entry: Entry) {
 async function ensureRow(userId: string, name: string): Promise<Plugin> {
 	await db
 		.insert(plugin)
-		.values({ userId, name, latestVersion: 0, activeVersion: null })
+		.values({
+			userId,
+			name,
+			latestVersion: 0,
+			activeVersion: null,
+			disabled: isDraft(communityPlugin(name))
+		})
 		.onConflictDoNothing();
 	return (await getRow(userId, name))!;
 }
@@ -312,7 +335,9 @@ export async function saveVersion(input: {
 					userId: input.userId,
 					name: draft.name,
 					latestVersion: version,
-					activeVersion: activate ? version : null
+					activeVersion: activate ? version : null,
+					// A fork does not switch a community draft on: the owner does
+					disabled: isDraft(community)
 				})
 				.returning()) as [Plugin];
 		}

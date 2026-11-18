@@ -122,7 +122,10 @@
 					...(community?.category ? [community.category] : [])
 				]}
 			>
-				{#snippet badges()}<StatusBadge status={plugin.state} />{/snippet}
+				{#snippet badges()}
+					{#if plugin.draft}<StatusBadge status="draft" label="Draft" />{/if}
+					<StatusBadge status={plugin.state} />
+				{/snippet}
 			</PluginHero>
 		{/snippet}
 		{#snippet actions()}
@@ -136,6 +139,15 @@
 			</Button>
 		{/snippet}
 
+		{#if plugin.draft}
+			<Callout
+				tone="warning"
+				title="Draft community plugin"
+				description={plugin.disabled
+					? 'Published to be tried, not yet tested end to end. It stays off until you enable it; test it with a test account first.'
+					: 'Published to be tried, not yet tested end to end. Agents can run it now; disable it if it misbehaves.'}
+			/>
+		{/if}
 		{#if plugin.state === 'review'}
 			<Callout
 				tone="pending"

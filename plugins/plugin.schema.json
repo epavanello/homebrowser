@@ -18,6 +18,10 @@
 			"maximum": 9007199254740991,
 			"description": "Bump it in every pull request that changes the plugin (forks record it)."
 		},
+		"draft": {
+			"description": "true: a draft, bundled but off until each owner enables it, marked \"Draft\" in the app and left out of the public directory, sitemap and llms.txt. Remove it once the plugin is tested.",
+			"type": "boolean"
+		},
 		"title": {
 			"type": "string",
 			"minLength": 1,

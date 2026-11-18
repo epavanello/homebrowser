@@ -1,12 +1,17 @@
 /**
  * The public plugin directory (`/directory`): community plugins as anyone may see them, with
- * their example drawn by their view. Only repository content is read here (`communityPlugins`),
+ * their example drawn by their view (drafts never appear). Only repository content is read here (`communityPlugins`),
  * never the database, so these pages need no user.
  */
 import { blockSchema } from '#lib/plugin-view/spec.ts';
 import { freshDates } from '#lib/plugin-view/sample.ts';
 import { exampleImages } from './draft.ts';
-import { communityPlugins, type CommunityPlugin } from './community.ts';
+import {
+	isDraft,
+	publicCommunityPlugins,
+	communityPlugins,
+	type CommunityPlugin
+} from './community.ts';
 import { highlight } from './highlight.ts';
 import { schemaToType } from './schemas.ts';
 
@@ -56,8 +61,8 @@ const sorted = (plugins: CommunityPlugin[]) =>
 			a.manifest.name.localeCompare(b.manifest.name)
 	);
 
-/** Every community plugin, as cards */
-export const directoryEntries = () => sorted([...communityPlugins().values()]).map(entryOf);
+/** Every public community plugin (drafts are left out), as cards */
+export const directoryEntries = () => sorted(publicCommunityPlugins()).map(entryOf);
 
 /** A few plugins with their preview, for the landing */
 export const showcase = (count = 3) =>
@@ -72,7 +77,7 @@ const highlighted = (code: string, lang: 'json' | 'typescript') =>
 /** One plugin's page: card data, preview, code and schemas (highlighted) */
 export async function directoryPlugin(name: string) {
 	const plugin = communityPlugins().get(name);
-	if (!plugin) return null;
+	if (!plugin || isDraft(plugin)) return null;
 	const { manifest, code } = plugin;
 	const inputSchema = pretty(manifest.inputSchema);
 	const outputSchema = manifest.outputSchema ? pretty(manifest.outputSchema) : null;

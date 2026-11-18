@@ -21,6 +21,8 @@ import {
 	getSpec,
 	listPlugins,
 	listVersions,
+	isCommunityDraft,
+	isDisabled,
 	recordRun,
 	runnableRef,
 	saveVersion,
@@ -293,7 +295,13 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				onMachine(async (machine) => {
 					const entry = await getPlugin(ctx.userId, name);
 					if (!entry) return failure(`No plugin named "${name}". plugin_search lists them.`);
-					if (entry.row?.disabled) return failure(`${name} is disabled by the owner.`);
+					if (isDisabled(entry)) {
+						return failure(
+							isCommunityDraft(entry) && !entry.row
+								? `${name} is a draft community plugin, off until the owner enables it on the relay (Plugins).`
+								: `${name} is disabled by the owner.`
+						);
+					}
 					const ref = runnableRef(entry);
 					const version = ref === null ? null : await getSpec(entry, ref);
 					if (!version) return failure(`${name} has no runnable version.`);

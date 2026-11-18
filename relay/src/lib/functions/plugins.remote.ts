@@ -16,6 +16,8 @@ import {
 	draftProblems,
 	getPlugin as find,
 	getSpec,
+	isCommunityDraft,
+	isDisabled,
 	listingOf,
 	listPlugins,
 	listVersions,
@@ -46,6 +48,7 @@ export const getPlugins = query(async () => {
 				hosts: spec.hosts,
 				source: sourceOf(entry),
 				state: stateOf(entry),
+				draft: isCommunityDraft(entry),
 				category: listing.category,
 				accent: listing.accent,
 				author: listing.author?.name ?? null,
@@ -107,7 +110,9 @@ export const getPlugin = query(z.object({ name, version: ref.optional() }), asyn
 		name: entry.name,
 		source: sourceOf(entry),
 		state: stateOf(entry),
-		disabled: row?.disabled ?? false,
+		disabled: isDisabled(entry),
+		/** A community draft: untested, off until the owner enables it */
+		draft: isCommunityDraft(entry),
 		/** The version that runs: `community` or a number */
 		runnable,
 		activeVersion: row?.activeVersion ?? null,

@@ -68,6 +68,8 @@
 		author?: string | null;
 		/** Shown as a badge unless `active` (the usual case says nothing) */
 		state?: string;
+		/** A community draft: a "Draft" badge before the state */
+		draft?: boolean;
 		hasView?: boolean;
 		runCount?: number;
 		/** Readable category, as a pill in the corner */
@@ -84,6 +86,7 @@
 		source,
 		author,
 		state,
+		draft,
 		hasView,
 		runCount,
 		category,
@@ -111,8 +114,9 @@
 			<span class={styles.title()}>{humanize(name)}</span>
 			<span class={styles.id()}>{name}</span>
 		</div>
+		{#if draft}<StatusBadge status="draft" label="Draft" />{/if}
 		{#if state && state !== 'active'}<StatusBadge status={state} />
-		{:else if category}<span class={styles.category()}>{category}</span>{/if}
+		{:else if category && !draft}<span class={styles.category()}>{category}</span>{/if}
 	</div>
 	<p class={styles.summary()}>{title}</p>
 	<div class={styles.footer()}>

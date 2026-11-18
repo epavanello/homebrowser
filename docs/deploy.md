@@ -61,6 +61,11 @@ The daemon's configuration is always `daemon/.env`, copied from `daemon/.env.exa
 `docker` (more isolated). `pnpm daemon:install`, `daemon:status`, `daemon:logs` and
 `daemon:uninstall` work in both modes.
 
+To log in by hand the first time (or renew a session): `pnpm daemon:login` (native only). It
+stops the service, opens the same Chrome on the same profile as a normal visible window (same
+user, same folder), and restarts the service when you quit Chrome. On Linux it needs a desktop
+display (run it on the machine, or over `ssh -X`).
+
 ### Native (default)
 
 Requirements: Node 24+, pnpm, Google Chrome or Chromium, and Xvfb on Linux.

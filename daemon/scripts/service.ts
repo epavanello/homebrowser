@@ -9,6 +9,8 @@
  *   pnpm daemon:status
  *   pnpm daemon:logs
  *   pnpm daemon:uninstall
+ *   pnpm daemon:login       # stops the service, opens the real Chrome on its profile for
+ *                           # manual logins, restarts the service when you close it
  *
  * The service runs as you: Chrome can read what you can read. For more isolation create a
  * dedicated user (docs/deploy.md) and install the service as that user.
@@ -167,6 +169,9 @@ const compose = (...args: string[]) =>
 	});
 
 if (mode === 'docker') {
+	if (command === 'login') {
+		fail('login needs DAEMON_MODE=native: in Docker the profile lives in the container volume.');
+	}
 	if (command === 'install') {
 		checks(false);
 		// A native service left from before would run a second browser with the same token
@@ -183,7 +188,73 @@ if (mode === 'docker') {
 	fail(`Unknown command ${command}: install, uninstall, status, logs`);
 }
 
+/** Is the native service loaded/running right now? */
+function serviceActive(): boolean {
+	if (isMac) return spawnSync('launchctl', ['list', LABEL], { stdio: 'ignore' }).status === 0;
+	return spawnSync('systemctl', ['--user', 'is-active', '--quiet', `${NAME}.service`]).status === 0;
+}
+
+const serviceControl = (action: 'stop' | 'start') => {
+	if (isMac) {
+		// `unload` without -w: KeepAlive would restart a plain `stop` at once
+		if (action === 'stop') spawnSync('launchctl', ['unload', PLIST], { stdio: 'inherit' });
+		else spawnSync('launchctl', ['load', PLIST], { stdio: 'inherit' });
+	} else {
+		spawnSync('systemctl', ['--user', action, `${NAME}.service`], { stdio: 'inherit' });
+	}
+};
+
+/**
+ * The daemon's own Chrome and profile, as a normal visible window, for logins by hand. A plain
+ * Chrome (no automation) so Google and others do not balk. The profile holds one Chrome at a
+ * time: the service is stopped meanwhile and restarted after.
+ */
+async function login(): Promise<void> {
+	checks(true);
+	if (!isMac && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+		fail('No desktop display here. Run this on the machine itself (or over `ssh -X`).');
+	}
+	// Same configuration the service reads, so the same browser, profile and locale
+	Object.assign(process.env, readEnv());
+	const { loadConfig } = await import('../src/config.ts');
+	const { hardenProfile } = await import('../src/browser.ts');
+	const config = loadConfig();
+	const wasActive = serviceActive();
+	if (wasActive) {
+		console.log('… stopping the service');
+		serviceControl('stop');
+		await new Promise((resolve) => setTimeout(resolve, 2000));
+	}
+	mkdirSync(config.profileDir, { recursive: true });
+	for (const lock of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+		rmSync(join(config.profileDir, lock), { force: true });
+	}
+	hardenProfile(config.profileDir);
+	console.log(`✓ ${config.browserPath}\n  profile ${config.profileDir}`);
+	console.log('Log in, then quit Chrome (⌘Q / close the last window) to restart the service.');
+	spawnSync(
+		config.browserPath,
+		[
+			`--user-data-dir=${config.profileDir}`,
+			'--no-first-run',
+			'--no-default-browser-check',
+			'--password-store=basic',
+			`--lang=${config.locale}`,
+			...(config.homeUrl === 'about:blank' ? [] : [config.homeUrl])
+		],
+		{ stdio: 'inherit' }
+	);
+	if (wasActive) {
+		console.log('… restarting the service');
+		serviceControl('start');
+	}
+	console.log('✓ done');
+}
+
 switch (command) {
+	case 'login':
+		await login();
+		break;
 	case 'install':
 		checks(true);
 		if (isMac) installMac();
@@ -214,5 +285,5 @@ switch (command) {
 		else spawnSync('journalctl', ['--user', '-u', `${NAME}.service`, '-f'], { stdio: 'inherit' });
 		break;
 	default:
-		fail(`Unknown command ${command}: install, uninstall, status, logs`);
+		fail(`Unknown command ${command}: install, uninstall, status, logs, login`);
 }

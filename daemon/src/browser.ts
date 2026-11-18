@@ -41,7 +41,7 @@ function merge(target: Json, source: Json): Json {
 	return target;
 }
 
-function hardenProfile(profileDir: string): void {
+export function hardenProfile(profileDir: string): void {
 	const dir = join(profileDir, 'Default');
 	mkdirSync(dir, { recursive: true });
 	const file = join(dir, 'Preferences');

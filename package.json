@@ -15,6 +15,7 @@
 		"daemon:install": "node daemon/scripts/service.ts install",
 		"daemon:uninstall": "node daemon/scripts/service.ts uninstall",
 		"daemon:status": "node daemon/scripts/service.ts status",
-		"daemon:logs": "node daemon/scripts/service.ts logs"
+		"daemon:logs": "node daemon/scripts/service.ts logs",
+		"daemon:login": "node daemon/scripts/service.ts login"
 	}
 }

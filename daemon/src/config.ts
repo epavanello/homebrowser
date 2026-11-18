@@ -82,9 +82,14 @@ export function loadConfig() {
 		 * Linux: a private virtual display (Xvfb), full screen, by default. A desktop session's
 		 * `DISPLAY` (a desktop session's screen, inherited by systemd user services) is ignored
 		 * unless START_XVFB=false: then the browser is a normal window on that display.
-		 * macOS: always a real window.
+		 * macOS: always a real window (see hideWindow).
 		 */
 		startXvfb: platform() === 'linux' && optional(process.env.START_XVFB) !== 'false',
+		/**
+		 * A real window placed off screen: still rendered and visible to pages (not headless),
+		 * but out of the way on a desktop you work at. Ignored on Xvfb, already private.
+		 */
+		hideWindow: optional(process.env.HIDE_WINDOW) === 'true',
 		/** Browser language: the machine's own locale unless set */
 		locale:
 			optional(process.env.BROWSER_LOCALE) ??

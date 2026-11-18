@@ -91,7 +91,7 @@ export class HomeBrowser {
 		// would otherwise open on the machine's own screen
 		const windowArgs = config.startXvfb
 			? ['--kiosk', '--window-position=0,0', '--ozone-platform=x11']
-			: ['--window-position=40,40'];
+			: [`--window-position=${config.hideWindow ? '-10000,-10000' : '40,40'}`];
 		const env = { ...process.env };
 		if (config.startXvfb) delete env.WAYLAND_DISPLAY;
 		const { width, height } = config.screen;

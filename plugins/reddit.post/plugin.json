@@ -1,0 +1,454 @@
+{
+  "$schema": "../plugin.schema.json",
+  "name": "reddit.post",
+  "version": 1,
+  "title": "A Reddit post with its comments as a thread, optionally around one comment",
+  "description": "Reads one Reddit post (full text, media, stats) and its comments as a tree from the old.reddit.com page (read only, the owner's login is used; Reddit blocks its JSON endpoints for this kind of browser). Give a post link or id; with a comment (its id, or a comment link as url) that comment comes forward: its parents above (context), its replies below, focused: true on it, and allCommentsUrl to the whole discussion. Comments carry author, tags (OP, Mod, Pinned, flair), text, score, time and moreReplies/moreUrl for replies Reddit did not render (open them, or call again with that comment). limit counts comments at every level, at most 150. Share links (/s/...) are followed. Links inside texts show as their label only.",
+  "category": "social",
+  "tags": ["reddit", "comments", "thread", "discussion"],
+  "author": {
+    "name": "Homebrowser",
+    "github": "epavanello"
+  },
+  "accent": "#ff4500",
+  "hosts": ["reddit.com", "redd.it", "redditmedia.com"],
+  "prompts": [
+    "What do people say in the comments of this Reddit post? <link>",
+    "Summarize the top comments of the latest r/homelab post about power usage",
+    "Show me this comment with its thread: <comment link>"
+  ],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "Link to a post or to a comment (reddit.com, redd.it, /s/ share links)"
+      },
+      "id": {
+        "type": "string",
+        "description": "Post id (e.g. 1xzf772), instead of url"
+      },
+      "comment": {
+        "type": "string",
+        "description": "Comment id to bring forward, with its parents above and replies below"
+      },
+      "sort": {
+        "type": "string",
+        "enum": ["best", "top", "new", "controversial", "old", "qa"],
+        "default": "best"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 150,
+        "default": 50,
+        "description": "Comments to load, replies included"
+      },
+      "depth": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8,
+        "default": 4,
+        "description": "Reply levels"
+      },
+      "context": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 8,
+        "default": 3,
+        "description": "Parents shown above a focused comment"
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["post", "sort", "focus", "shownComments", "comments"],
+    "properties": {
+      "post": {
+        "$ref": "#/$defs/post"
+      },
+      "sort": {
+        "type": "string"
+      },
+      "focus": {
+        "type": ["string", "null"],
+        "description": "Id of the comment brought forward"
+      },
+      "allCommentsUrl": {
+        "type": ["string", "null"],
+        "description": "With a focus: the whole discussion"
+      },
+      "shownComments": {
+        "type": "integer"
+      },
+      "moreTopLevel": {
+        "type": "integer",
+        "description": "Top-level comments Reddit did not render"
+      },
+      "comments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/comment"
+        }
+      }
+    },
+    "$defs": {
+      "media": {
+        "type": "object",
+        "properties": {
+          "preview": {
+            "type": "string"
+          },
+          "video": {
+            "type": "boolean"
+          },
+          "link": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "post": {
+        "type": "object",
+        "required": ["id", "url", "subreddit", "title", "kind"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "subreddit": {
+            "type": "string"
+          },
+          "subredditUrl": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "authorUrl": {
+            "type": ["string", "null"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["text", "link", "image", "gallery", "video", "crosspost"]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "link": {
+            "type": ["string", "null"]
+          },
+          "domain": {
+            "type": ["string", "null"]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/media"
+            }
+          },
+          "score": {
+            "type": ["number", "null"]
+          },
+          "upvotePercent": {
+            "type": ["number", "null"]
+          },
+          "comments": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "comment": {
+        "type": "object",
+        "required": ["id", "url", "author", "text", "replies"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "authorUrl": {
+            "type": ["string", "null"]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "score": {
+            "type": ["number", "null"],
+            "description": "null while Reddit hides it"
+          },
+          "createdAt": {
+            "type": ["string", "null"]
+          },
+          "edited": {
+            "type": "boolean"
+          },
+          "focused": {
+            "type": "boolean"
+          },
+          "moreReplies": {
+            "type": "integer"
+          },
+          "moreUrl": {
+            "type": ["string", "null"]
+          },
+          "replies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/comment"
+            }
+          }
+        }
+      }
+    }
+  },
+  "view": {
+    "type": "Stack",
+    "children": [
+      {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Header",
+            "title": "$.post.subreddit",
+            "subtitle": "Posted by {$.post.author}",
+            "time": "$.post.createdAt",
+            "link": "$.post.url",
+            "profile": "$.post.subredditUrl"
+          },
+          {
+            "type": "Text",
+            "value": "$.post.title",
+            "tone": "strong"
+          },
+          {
+            "type": "Stack",
+            "direction": "row",
+            "children": [
+              {
+                "type": "Badge",
+                "value": "$.post.tags[*]"
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "value": "$.post.text"
+          },
+          {
+            "type": "Images",
+            "items": "$.post.media",
+            "src": "$.preview",
+            "video": "$.video",
+            "link": "$.link",
+            "size": "lg"
+          },
+          {
+            "type": "Link",
+            "href": "$.post.link",
+            "label": "{$.post.domain}"
+          },
+          {
+            "type": "Stats",
+            "items": [
+              {
+                "label": "Score",
+                "value": "$.post.score",
+                "icon": "trend"
+              },
+              {
+                "label": "Upvoted",
+                "value": "{$.post.upvotePercent}%",
+                "icon": "heart"
+              },
+              {
+                "label": "Comments",
+                "value": "$.post.comments",
+                "icon": "message"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Link",
+        "href": "$.allCommentsUrl",
+        "label": "Thread around one comment · all {$.post.comments} comments on Reddit"
+      },
+      {
+        "type": "List",
+        "items": "$.comments",
+        "children": "$.replies",
+        "highlight": "$.focused",
+        "empty": "No comments yet",
+        "item": {
+          "type": "Stack",
+          "children": [
+            {
+              "type": "Header",
+              "title": "$.author",
+              "time": "$.createdAt",
+              "link": "$.url",
+              "profile": "$.authorUrl"
+            },
+            {
+              "type": "Stack",
+              "direction": "row",
+              "children": [
+                {
+                  "type": "Badge",
+                  "value": "$.tags[*]"
+                }
+              ]
+            },
+            {
+              "type": "Text",
+              "value": "$.text"
+            },
+            {
+              "type": "Stats",
+              "items": [
+                {
+                  "label": "Score",
+                  "value": "$.score",
+                  "icon": "trend"
+                }
+              ]
+            },
+            {
+              "type": "Link",
+              "href": "$.moreUrl",
+              "label": "{$.moreReplies} more replies on Reddit"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "example": {
+    "input": {
+      "url": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/m7q2k1/"
+    },
+    "output": {
+      "post": {
+        "id": "1k9x2a",
+        "url": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/",
+        "subreddit": "r/homelab",
+        "subredditUrl": "https://www.reddit.com/r/homelab/",
+        "author": "u/quiet_fan_club",
+        "authorUrl": "https://www.reddit.com/user/quiet_fan_club/",
+        "title": "Finally finished my silent 10\" rack: 18 W idle, 42 °C under load",
+        "kind": "image",
+        "tags": ["Build", "OC"],
+        "text": "",
+        "link": null,
+        "domain": "i.redd.it",
+        "media": [
+          {
+            "preview": "media/photo-rack.svg",
+            "video": false,
+            "link": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/"
+          }
+        ],
+        "score": 4821,
+        "upvotePercent": 98,
+        "comments": 312,
+        "createdAt": "2026-11-18T14:20:00.000Z"
+      },
+      "sort": "best",
+      "focus": "m7q2k1",
+      "allCommentsUrl": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/",
+      "shownComments": 4,
+      "moreTopLevel": 0,
+      "comments": [
+        {
+          "id": "m7p9a0",
+          "url": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/m7p9a0/",
+          "author": "u/rack_curious",
+          "authorUrl": "https://www.reddit.com/user/rack_curious/",
+          "tags": [],
+          "text": "What are you using for the passive cooling on the mini PCs? Mine throttle at 70 °C even with a fan.",
+          "score": 612,
+          "createdAt": "2026-11-18T14:41:00.000Z",
+          "edited": false,
+          "focused": false,
+          "moreReplies": 0,
+          "moreUrl": null,
+          "replies": [
+            {
+              "id": "m7q0b3",
+              "url": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/m7q0b3/",
+              "author": "u/quiet_fan_club",
+              "authorUrl": "https://www.reddit.com/user/quiet_fan_club/",
+              "tags": ["OP"],
+              "text": "Copper heat spreaders on the lids and the case as a heatsink. The trick was undervolting: −80 mV and they never pass 45 °C.",
+              "score": 488,
+              "createdAt": "2026-11-18T14:55:00.000Z",
+              "edited": false,
+              "focused": false,
+              "moreReplies": 0,
+              "moreUrl": null,
+              "replies": [
+                {
+                  "id": "m7q2k1",
+                  "url": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/m7q2k1/",
+                  "author": "u/volt_tinkerer",
+                  "authorUrl": "https://www.reddit.com/user/volt_tinkerer/",
+                  "tags": [],
+                  "text": "Undervolting is so underrated. Did you measure the idle draw before and after? I'd love the numbers for a writeup.",
+                  "score": 97,
+                  "createdAt": "2026-11-18T15:20:00.000Z",
+                  "edited": false,
+                  "focused": true,
+                  "moreReplies": 3,
+                  "moreUrl": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/m7q2k1/",
+                  "replies": [
+                    {
+                      "id": "m7q4n8",
+                      "url": "https://www.reddit.com/r/homelab/comments/1k9x2a/finally_finished_my_silent_10_rack/m7q4n8/",
+                      "author": "u/quiet_fan_club",
+                      "authorUrl": "https://www.reddit.com/user/quiet_fan_club/",
+                      "tags": ["OP"],
+                      "text": "Before: 27 W idle for the three. After: 18 W. Same workloads, a week each.",
+                      "score": 64,
+                      "createdAt": "2026-11-18T15:32:00.000Z",
+                      "edited": false,
+                      "focused": false,
+                      "moreReplies": 0,
+                      "moreUrl": null,
+                      "replies": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

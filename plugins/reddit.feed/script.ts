@@ -1,146 +1,151 @@
 /**
- * reddit.feed: posts of the owner's home feed or of a subreddit, from Reddit's JSON listings.
- * Read only.
+ * reddit.feed: posts of the owner's home feed or of a subreddit, read from old.reddit.com pages
+ * (Reddit answers its JSON endpoints with "blocked by network security" for this kind of
+ * browser; the old pages carry every field as data-* attributes). Read only.
  */
 type Input = {
-	count?: number;
-	sort?: 'best' | 'hot' | 'new' | 'top' | 'rising';
-	subreddit?: string;
-	time?: 'hour' | 'day' | 'week' | 'month' | 'year' | 'all';
+  count?: number;
+  sort?: "best" | "hot" | "new" | "top" | "rising";
+  subreddit?: string;
+  time?: "hour" | "day" | "week" | "month" | "year" | "all";
 };
 
 export default async function run(page: Page, input: Input) {
-	const BASE = 'https://www.reddit.com';
-	const sub = (input.subreddit ?? '')
-		.trim()
-		.replace(/^\/?r\//i, '')
-		.replace(/\/+$/, '');
-	const sort = input.sort ?? (sub ? 'hot' : 'best');
-	const count = Math.max(1, Math.min(input.count ?? 15, 100));
-	const TEXT_MAX = 600;
+  const OLD = "https://old.reddit.com";
+  const BASE = "https://www.reddit.com";
+  const sub = (input.subreddit ?? "")
+    .trim()
+    .replace(/^\/?r\//i, "")
+    .replace(/\/+$/, "");
+  const sort = input.sort ?? (sub ? "hot" : "best");
+  const count = Math.max(1, Math.min(input.count ?? 15, 100));
+  const abs = (u: string | null) =>
+    !u
+      ? null
+      : u.startsWith("//")
+        ? "https:" + u
+        : u.startsWith("/")
+          ? BASE + u
+          : u;
+  /** preview.redd.it/NAME.jpeg?width=..&s=.. (signed, small) → i.redd.it/NAME.jpeg (the original) */
+  const original = (u: string | null) => {
+    const m = u?.match(/^https?:\/\/preview\.redd\.it\/([^?#/]+)/);
+    return m ? "https://i.redd.it/" + m[1] : u;
+  };
 
-	const read = async (url: string) => {
-		await page.goto(url);
-		const body = await page.locator('body').innerText();
-		try {
-			return JSON.parse(body);
-		} catch {
-			throw new Error(
-				'Reddit did not answer with JSON (logged out, blocked or a wrong subreddit?): ' +
-					body.slice(0, 120)
-			);
-		}
-	};
-	const bare = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
-	const md = (s: string) =>
-		String(s ?? '')
-			.replace(/&#x200B;/g, '')
-			.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, label, url) =>
-				bare(label) === bare(url) ? url : `${label} (${url})`
-			)
-			.replace(/\*\*(.+?)\*\*/g, '$1')
-			.replace(/__(.+?)__/g, '$1')
-			.replace(/~~(.+?)~~/g, '$1')
-			.replace(/^#{1,6}\s+/gm, '')
-			.replace(/^\s*[*-]\s+/gm, '• ')
-			.replace(/^>\s?/gm, '│ ')
-			.replace(/\\([\\`*_{}\[\]()#+\-.!~>|^])/g, '$1')
-			.trim();
-	const pick = (list: any[]) =>
-		(list ?? []).find((r: any) => r.width >= 640 || r.x >= 640) ?? (list ?? []).at(-1);
-	const iso = (s: number) => new Date(s * 1000).toISOString();
-
-	const mediaOf = (d: any, url: string) => {
-		if (d.is_gallery && d.media_metadata) {
-			const order = (d.gallery_data?.items ?? []).map((i: any) => i.media_id);
-			return order
-				.map((id: string) => d.media_metadata[id])
-				.filter((m: any) => m?.status === 'valid')
-				.slice(0, 20)
-				.map((m: any) => ({
-					preview: pick(m.p)?.u ?? m.s?.u ?? null,
-					video: m.e === 'AnimatedImage',
-					link: url
-				}))
-				.filter((m: any) => m.preview);
-		}
-		const img = d.preview?.images?.[0];
-		const preview = (pick(img?.resolutions) ?? img?.source)?.url;
-		if (!preview) return [];
-		const video = !!d.is_video || d.post_hint === 'rich:video' || d.post_hint === 'hosted:video';
-		return [{ preview, video, link: d.is_video || d.is_self ? url : d.url }];
-	};
-	const kindOf = (d: any) =>
-		d.crosspost_parent_list?.length
-			? 'crosspost'
-			: d.is_gallery
-				? 'gallery'
-				: d.is_video || d.post_hint === 'hosted:video' || d.post_hint === 'rich:video'
-					? 'video'
-					: d.poll_data
-						? 'poll'
-						: d.post_hint === 'image'
-							? 'image'
-							: d.is_self
-								? 'text'
-								: 'link';
-
-	const shape = (d: any, nested = false): any => {
-		const url = BASE + d.permalink;
-		const kind = kindOf(d);
-		const sr = d.sr_detail ?? {};
-		const deleted = !d.author || d.author === '[deleted]';
-		const prefixed = d.subreddit_name_prefixed ?? 'r/' + d.subreddit;
-		let text = md(d.selftext);
-		const textTruncated = text.length > TEXT_MAX;
-		if (textTruncated) text = text.slice(0, TEXT_MAX).trimEnd() + '…';
-		return {
-			id: d.id,
-			url,
-			subreddit: prefixed,
-			subredditUrl: `${BASE}/${prefixed}/`,
-			subredditIcon: String(sr.community_icon || sr.icon_img || '') || null,
-			author: deleted ? '[deleted]' : 'u/' + d.author,
-			authorUrl: deleted ? null : `${BASE}/user/${d.author}/`,
-			title: d.title,
-			kind,
-			tags: [
-				d.link_flair_text,
-				d.over_18 && 'NSFW',
-				d.spoiler && 'Spoiler',
-				d.stickied && 'Pinned',
-				d.is_original_content && 'OC',
-				d.locked && 'Locked'
-			]
-				.filter(Boolean)
-				.map(String),
-			text,
-			textTruncated,
-			link: kind === 'link' || (kind === 'video' && !d.is_video) ? d.url : null,
-			domain: d.domain ?? null,
-			media: mediaOf(d, url),
-			score: d.score ?? null,
-			upvotePercent: d.upvote_ratio == null ? null : Math.round(d.upvote_ratio * 100),
-			comments: d.num_comments ?? 0,
-			createdAt: iso(d.created_utc),
-			crosspost:
-				!nested && d.crosspost_parent_list?.[0] ? shape(d.crosspost_parent_list[0], true) : null
-		};
-	};
-
-	const path = sub ? `/r/${sub}/${sort}.json` : `/${sort}.json`;
-	const params = new URLSearchParams({ limit: String(count), raw_json: '1', sr_detail: '1' });
-	if (sort === 'top') params.set('t', input.time ?? 'day');
-	const listing = await read(BASE + path + '?' + params);
-	const posts = (listing?.data?.children ?? [])
-		.filter((c: any) => c.kind === 't3')
-		.map((c: any) => shape(c.data))
-		.slice(0, count);
-	return {
-		feed: sub ? 'r/' + sub : 'home',
-		sort,
-		...(sort === 'top' ? { time: input.time ?? 'day' } : {}),
-		returned: posts.length,
-		posts
-	};
+  let url: string | null =
+    `${OLD}${sub ? "/r/" + sub : ""}/${sort}/` +
+    (sort === "top" ? `?t=${input.time ?? "day"}` : "");
+  const posts: unknown[] = [];
+  let pages = 0;
+  while (url && posts.length < count && pages < 5) {
+    await page.goto(url);
+    pages++;
+    if (
+      /blocked by network security/i.test(
+        await page.locator("body").innerText(),
+      )
+    ) {
+      throw new Error(
+        'Reddit blocked this browser ("network security"): try again later.',
+      );
+    }
+    const things = page.locator("#siteTable > div.thing.link[data-fullname]");
+    const n = await things.count();
+    for (let i = 0; i < n && posts.length < count; i++) {
+      const t = things.nth(i);
+      if ((await t.getAttribute("data-promoted")) === "true") continue;
+      const attr = (name: string) => t.getAttribute(name);
+      const cls = ((await attr("class")) ?? "").split(/\s+/);
+      const permalink = (await attr("data-permalink")) ?? "";
+      const domain = await attr("data-domain");
+      const target = abs(await attr("data-url"));
+      const author = await attr("data-author");
+      const prefixed =
+        (await attr("data-subreddit-prefixed")) ??
+        "r/" + (await attr("data-subreddit"));
+      const isSelf = cls.includes("self");
+      const isGallery = /\/gallery\//.test(target ?? "");
+      const isVideo =
+        domain === "v.redd.it" ||
+        /youtube\.com|youtu\.be|streamable\.com/.test(domain ?? "");
+      const isImage =
+        !isGallery &&
+        /^https:\/\/i\.redd\.it\/|\.(jpe?g|png|gif|webp)(\?|$)/i.test(
+          target ?? "",
+        );
+      const kind = (await attr("data-crosspost-root-author"))
+        ? "crosspost"
+        : isSelf
+          ? "text"
+          : isGallery
+            ? "gallery"
+            : isVideo
+              ? "video"
+              : isImage
+                ? "image"
+                : "link";
+      const thumbEl = t.locator("a.thumbnail img");
+      const thumb = (await thumbEl.count())
+        ? abs(await thumbEl.first().getAttribute("src"))
+        : null;
+      const preview = isImage ? target : original(thumb);
+      const flairEl = t.locator("span.linkflairlabel");
+      const flair = (await flairEl.count())
+        ? (await flairEl.first().getAttribute("title")) ||
+          (await flairEl.first().innerText())
+        : null;
+      const timeEl = t.locator("p.tagline time");
+      const time = (await timeEl.count())
+        ? await timeEl.first().getAttribute("datetime")
+        : null;
+      const postUrl = BASE + permalink;
+      const known = author && author !== "[deleted]";
+      posts.push({
+        id: ((await attr("data-fullname")) ?? "").replace(/^t3_/, ""),
+        url: postUrl,
+        subreddit: prefixed,
+        subredditUrl: `${BASE}/${prefixed}/`,
+        author: known ? "u/" + author : "[deleted]",
+        authorUrl: known ? `${BASE}/user/${author}/` : null,
+        title: (await t.locator("a.title").first().innerText()).trim(),
+        kind,
+        tags: [
+          flair,
+          cls.includes("over18") && "NSFW",
+          cls.includes("spoiler") && "Spoiler",
+          cls.includes("stickied") && "Pinned",
+          cls.includes("locked") && "Locked",
+        ]
+          .filter(Boolean)
+          .map(String),
+        link:
+          kind === "link" || (kind === "video" && domain !== "v.redd.it")
+            ? target
+            : null,
+        domain,
+        media: preview
+          ? [
+              {
+                preview,
+                video: kind === "video",
+                link: kind === "image" || kind === "link" ? target : postUrl,
+              },
+            ]
+          : [],
+        score: Number(await attr("data-score")) || 0,
+        comments: Number(await attr("data-comments-count")) || 0,
+        createdAt: time ? new Date(time).toISOString() : null,
+      });
+    }
+    const next = page.locator("span.next-button a");
+    url = (await next.count()) ? await next.first().getAttribute("href") : null;
+  }
+  return {
+    feed: sub ? "r/" + sub : "home",
+    sort,
+    ...(sort === "top" ? { time: input.time ?? "day" } : {}),
+    returned: posts.length,
+    posts,
+  };
 }

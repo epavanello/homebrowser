@@ -1,0 +1,126 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "reddit.comment",
+	"version": 1,
+	"draft": true,
+	"title": "Comment on a Reddit post, or reply to a comment",
+	"description": "ACTS: posts a comment with the owner's Reddit account (needs the owner logged in), through old.reddit.com's comment forms; the text is Markdown. Give a post link (comments on the post) or a comment link (replies to that comment), or post/comment ids; share links (/s/...) are followed. Checked first: text 1-10,000 characters (Reddit's limit), a valid link, and that the thread takes comments (locked and archived threads are refused before typing). Reddit's own refusal (rate limit, restricted community) comes back as the error. dryRun: true types the comment and stops. Returns the new comment's link and id.",
+	"category": "social",
+	"tags": ["reddit", "comment", "reply"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff4500",
+	"hosts": ["reddit.com", "redd.it", "redditmedia.com", "redditstatic.com"],
+	"prompts": [
+		"Reply to this Reddit comment with <text>: <comment link>",
+		"Leave this comment on <post link>: <text>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["text"],
+		"properties": {
+			"url": {
+				"type": "string",
+				"description": "A post link (comment on it) or a comment link (reply to it)",
+				"maxLength": 2000
+			},
+			"post": {
+				"type": "string",
+				"description": "Post id, instead of url"
+			},
+			"comment": {
+				"type": "string",
+				"description": "Comment id to reply to"
+			},
+			"text": {
+				"type": "string",
+				"description": "Markdown, 1-10,000 characters",
+				"minLength": 1,
+				"maxLength": 10000
+			},
+			"dryRun": {
+				"type": "boolean",
+				"description": "Type the comment but do not post",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["status", "url", "id", "post", "parent", "text"],
+		"properties": {
+			"status": {
+				"type": "string",
+				"enum": ["posted", "dry_run"]
+			},
+			"url": {
+				"type": ["string", "null"]
+			},
+			"id": {
+				"type": ["string", "null"]
+			},
+			"post": {
+				"type": "string"
+			},
+			"parent": {
+				"type": "string",
+				"description": "t3_ post or t1_ comment answered"
+			},
+			"author": {
+				"type": "string"
+			},
+			"text": {
+				"type": "string"
+			},
+			"notes": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Header",
+				"title": "$.author",
+				"subtitle": "Reply to {$.parent} · {$.status}",
+				"link": "$.url"
+			},
+			{
+				"type": "Text",
+				"value": "$.text"
+			},
+			{
+				"type": "List",
+				"items": "$.notes",
+				"item": {
+					"type": "Text",
+					"value": "$",
+					"tone": "muted"
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"url": "https://www.reddit.com/r/homebrewgadgets/comments/1abcde2/_/kq1z2y3/",
+			"text": "Thanks! The sensor is the cheap capacitive one, calibrated in a glass of water."
+		},
+		"output": {
+			"status": "posted",
+			"url": "https://www.reddit.com/r/homebrewgadgets/comments/1abcde2/_/kq1z9x8/",
+			"id": "kq1z9x8",
+			"post": "1abcde2",
+			"parent": "t1_kq1z2y3",
+			"author": "u/basil_builder",
+			"text": "Thanks! The sensor is the cheap capacitive one, calibrated in a glass of water.",
+			"notes": []
+		}
+	}
+}

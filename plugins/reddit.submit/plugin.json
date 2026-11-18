@@ -1,0 +1,190 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "reddit.submit",
+	"version": 1,
+	"draft": true,
+	"title": "Create a Reddit post: text, link, image, gallery or video, honouring the subreddit's rules",
+	"description": "ACTS: posts in a subreddit with the owner's Reddit account (needs the owner logged in). Text and link posts go through old.reddit.com's form (body in Markdown); image, gallery (2-20 images) and video posts through the new composer, from public https URLs the browser downloads. Checked before anything is typed, with a message naming the problem and what is allowed: title 1-300, body up to 40,000, a link needs url and no body, one video or up to 20 images and no mixing; then the subreddit's own rules: post types it accepts, its flairs (an unknown flair is refused with the list, a required one must be given), NSFW and spoiler tags it offers; Reddit's own error (rate limit, banned domain…) is returned when it still refuses. Call reddit.subreddit-rules first to learn flairs (by id or text), guidelines and rules such as title prefixes. kind is inferred (url → link, media → image or video, else text). On old reddit NSFW/spoiler are marked right after posting. dryRun: true fills everything and stops before the final button. Returns the post's link and id.",
+	"category": "social",
+	"tags": ["reddit", "post", "submit", "publish"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff4500",
+	"hosts": ["reddit.com", "redd.it", "redditmedia.com", "redditstatic.com"],
+	"prompts": [
+		"Post this in r/sideproject with the Showcase flair: <title> / <text>",
+		"Share <link> in r/webdev as a link post",
+		"Post these three photos as a gallery in r/<sub>: <urls>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["subreddit", "title"],
+		"properties": {
+			"subreddit": {
+				"type": "string",
+				"description": "r/name or name",
+				"minLength": 2,
+				"maxLength": 200
+			},
+			"title": {
+				"type": "string",
+				"description": "1-300 characters (the subreddit may ask for a prefix: see its guidelines)",
+				"minLength": 1,
+				"maxLength": 300
+			},
+			"kind": {
+				"type": "string",
+				"description": "Inferred when omitted: url → link, media → image or video, else text",
+				"enum": ["text", "link", "image", "video"]
+			},
+			"body": {
+				"type": "string",
+				"description": "Text posts: Markdown. Image/video posts: plain text under the media",
+				"maxLength": 40000
+			},
+			"url": {
+				"type": "string",
+				"description": "Link posts: the link",
+				"maxLength": 2000
+			},
+			"media": {
+				"type": "array",
+				"items": {
+					"type": "string",
+					"pattern": "^https://",
+					"maxLength": 2000
+				},
+				"description": "Public https URLs: up to 20 images (2+ make a gallery) or one video",
+				"maxItems": 20
+			},
+			"flair": {
+				"type": "string",
+				"description": "Flair id (from reddit.subreddit-rules) or its exact text"
+			},
+			"nsfw": {
+				"type": "boolean",
+				"description": "Mark Not Safe For Work",
+				"default": false
+			},
+			"spoiler": {
+				"type": "boolean",
+				"description": "Mark as spoiler",
+				"default": false
+			},
+			"sendReplies": {
+				"type": "boolean",
+				"description": "Replies go to the owner's inbox",
+				"default": true
+			},
+			"dryRun": {
+				"type": "boolean",
+				"description": "Fill everything but do not post",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["status", "url", "id", "subreddit", "kind", "title"],
+		"properties": {
+			"status": {
+				"type": "string",
+				"enum": ["posted", "dry_run"]
+			},
+			"url": {
+				"type": ["string", "null"]
+			},
+			"id": {
+				"type": ["string", "null"]
+			},
+			"subreddit": {
+				"type": "string"
+			},
+			"kind": {
+				"type": "string"
+			},
+			"title": {
+				"type": "string"
+			},
+			"flair": {
+				"type": ["string", "null"]
+			},
+			"nsfw": {
+				"type": "boolean"
+			},
+			"spoiler": {
+				"type": "boolean"
+			},
+			"notes": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Header",
+				"title": "$.subreddit",
+				"subtitle": "{$.kind} post · {$.status}",
+				"link": "$.url",
+				"profile": "https://www.reddit.com/{$.subreddit}/"
+			},
+			{
+				"type": "Text",
+				"value": "$.title",
+				"tone": "strong"
+			},
+			{
+				"type": "Stack",
+				"direction": "row",
+				"children": [
+					{
+						"type": "Badge",
+						"value": "$.flair"
+					}
+				]
+			},
+			{
+				"type": "Link",
+				"href": "$.url",
+				"label": "Open on Reddit"
+			},
+			{
+				"type": "List",
+				"items": "$.notes",
+				"item": {
+					"type": "Text",
+					"value": "$",
+					"tone": "muted"
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"subreddit": "r/homebrewgadgets",
+			"title": "[ESP32] A plant monitor that texts me when the basil is thirsty",
+			"body": "Parts list and wiring below.\n\n- ESP32\n- capacitive soil sensor",
+			"flair": "Build log"
+		},
+		"output": {
+			"status": "posted",
+			"url": "https://www.reddit.com/r/homebrewgadgets/comments/1abcde2/",
+			"id": "1abcde2",
+			"subreddit": "r/homebrewgadgets",
+			"kind": "text",
+			"title": "[ESP32] A plant monitor that texts me when the basil is thirsty",
+			"flair": "Build log",
+			"nsfw": false,
+			"spoiler": false,
+			"notes": []
+		}
+	}
+}

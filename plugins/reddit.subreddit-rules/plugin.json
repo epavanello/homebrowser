@@ -1,0 +1,294 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "reddit.subreddit-rules",
+	"version": 1,
+	"draft": true,
+	"title": "What a subreddit accepts: post types, flairs (with ids), guidelines and rules",
+	"description": "Reads a subreddit's posting requirements from its own pages, so an agent can prepare a valid post for reddit.submit (needs the owner logged in to Reddit; read only: it opens the submit pages but types and posts nothing). Returns which post types it accepts (text, link from the old submit form; image, video from the new composer's tools), its post flairs with their ids (pass one as flair to reddit.submit), whether a flair looks required (no \"No flair\" choice; null when unknown), the posting guidelines moderators show while you write (often title rules such as a required prefix), and its rules. Reddit's own limits come along (title 300, body 40,000, gallery 20 images). Title length rules and required words that a subreddit sets in its settings are not visible on the pages: read the guidelines and rules. About 10 seconds (three pages).",
+	"category": "social",
+	"tags": ["reddit", "subreddit", "rules", "flair", "post"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff4500",
+	"hosts": ["reddit.com", "redd.it", "redditmedia.com", "redditstatic.com"],
+	"prompts": [
+		"What do I need to post in r/webdev? Flairs, rules, allowed post types",
+		"Can I post a video in r/homelab?",
+		"Prepare a valid post for r/explainlikeimfive about <topic>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["subreddit"],
+		"properties": {
+			"subreddit": {
+				"type": "string",
+				"description": "r/name, name or the subreddit's link",
+				"minLength": 2,
+				"maxLength": 200
+			},
+			"flairs": {
+				"type": "boolean",
+				"description": "List the post flairs (one extra click)",
+				"default": true
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["subreddit", "url", "postTypes", "flair", "rules"],
+		"properties": {
+			"subreddit": {
+				"type": "string"
+			},
+			"url": {
+				"type": "string"
+			},
+			"nsfw": {
+				"type": "boolean"
+			},
+			"postTypes": {
+				"type": "object",
+				"properties": {
+					"text": {
+						"type": "boolean"
+					},
+					"link": {
+						"type": "boolean"
+					},
+					"image": {
+						"type": ["boolean", "null"],
+						"description": "null: unknown"
+					},
+					"video": {
+						"type": ["boolean", "null"],
+						"description": "null: unknown"
+					}
+				}
+			},
+			"flair": {
+				"type": "object",
+				"properties": {
+					"enabled": {
+						"type": "boolean"
+					},
+					"required": {
+						"type": ["boolean", "null"],
+						"description": "Heuristic: the composer offers no \"No flair\"; null when unknown"
+					},
+					"options": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"description": "Flair template id for reddit.submit"
+								},
+								"text": {
+									"type": "string"
+								},
+								"editable": {
+									"type": "boolean",
+									"description": "Its text can be edited"
+								}
+							},
+							"required": ["id", "text"]
+						}
+					}
+				}
+			},
+			"limits": {
+				"type": "object",
+				"properties": {
+					"titleMax": {
+						"type": "integer"
+					},
+					"bodyMax": {
+						"type": "integer"
+					},
+					"galleryMax": {
+						"type": "integer"
+					}
+				}
+			},
+			"guidelines": {
+				"type": ["string", "null"],
+				"description": "What moderators show while you write a post"
+			},
+			"rules": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"n": {
+							"type": "integer"
+						},
+						"title": {
+							"type": "string"
+						},
+						"description": {
+							"type": "string"
+						},
+						"appliesTo": {
+							"type": ["string", "null"],
+							"description": "Posts, Comments or both"
+						}
+					},
+					"required": ["n", "title", "description"]
+				}
+			},
+			"notes": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Stack",
+		"children": [
+			{
+				"type": "Card",
+				"children": [
+					{
+						"type": "Header",
+						"title": "$.subreddit",
+						"subtitle": "Posting requirements",
+						"link": "$.url",
+						"profile": "$.url"
+					},
+					{
+						"type": "Fields",
+						"items": [
+							{
+								"label": "Text posts",
+								"value": "$.postTypes.text"
+							},
+							{
+								"label": "Links",
+								"value": "$.postTypes.link"
+							},
+							{
+								"label": "Images",
+								"value": "$.postTypes.image"
+							},
+							{
+								"label": "Videos",
+								"value": "$.postTypes.video"
+							},
+							{
+								"label": "Flair required",
+								"value": "$.flair.required"
+							}
+						]
+					},
+					{
+						"type": "Stack",
+						"direction": "row",
+						"children": [
+							{
+								"type": "Badge",
+								"value": "$.flair.options[*].text"
+							}
+						]
+					},
+					{
+						"type": "Text",
+						"value": "$.guidelines"
+					}
+				]
+			},
+			{
+				"type": "List",
+				"items": "$.notes",
+				"item": {
+					"type": "Text",
+					"value": "$",
+					"tone": "muted"
+				}
+			},
+			{
+				"type": "List",
+				"items": "$.rules",
+				"empty": "No rules listed",
+				"item": {
+					"type": "Stack",
+					"children": [
+						{
+							"type": "Text",
+							"value": "{$.n}. {$.title}",
+							"tone": "strong"
+						},
+						{
+							"type": "Text",
+							"value": "$.description",
+							"tone": "muted"
+						}
+					]
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"subreddit": "r/homebrewgadgets"
+		},
+		"output": {
+			"subreddit": "r/homebrewgadgets",
+			"url": "https://www.reddit.com/r/homebrewgadgets/",
+			"nsfw": false,
+			"postTypes": {
+				"text": true,
+				"link": true,
+				"image": true,
+				"video": false
+			},
+			"flair": {
+				"enabled": true,
+				"required": true,
+				"options": [
+					{
+						"id": "0f1e2d3c-0000-4000-8000-000000000001",
+						"text": "Build log",
+						"editable": false
+					},
+					{
+						"id": "0f1e2d3c-0000-4000-8000-000000000002",
+						"text": "Question",
+						"editable": false
+					},
+					{
+						"id": "0f1e2d3c-0000-4000-8000-000000000003",
+						"text": "Showcase",
+						"editable": true
+					}
+				]
+			},
+			"limits": {
+				"titleMax": 300,
+				"bodyMax": 40000,
+				"galleryMax": 20
+			},
+			"guidelines": "Start your title with the board you used, e.g. [ESP32]. Questions need a Question flair. Show your wiring for build logs.",
+			"rules": [
+				{
+					"n": 1,
+					"title": "Be kind",
+					"description": "Critique the build, not the builder.",
+					"appliesTo": "Posts & Comments"
+				},
+				{
+					"n": 2,
+					"title": "No affiliate links",
+					"description": "Links to shops are removed. Name the part instead.",
+					"appliesTo": "Posts"
+				}
+			],
+			"notes": ["A post flair looks required here (the composer offers no \"No flair\")."]
+		}
+	}
+}

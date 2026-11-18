@@ -6,7 +6,7 @@
 import './app.css';
 import { App, type McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-with-deps';
 import { mount } from 'svelte';
-import type { ViewPayload } from '#lib/plugin-view/spec.ts';
+import { VIEW_META_KEY, type ViewPayload } from '#lib/plugin-view/spec.ts';
 import { viewState as state } from './state.svelte.ts';
 import ViewApp from './view-app.svelte';
 
@@ -17,7 +17,9 @@ const app = new App(
 );
 
 app.addEventListener('toolresult', (result) => {
-	state.payload = (result.structuredContent as ViewPayload | undefined) ?? null;
+	const meta = result._meta?.[VIEW_META_KEY] as ViewPayload | undefined;
+	// structuredContent: results from a relay older than the _meta payload
+	state.payload = meta ?? (result.structuredContent as ViewPayload | undefined) ?? null;
 });
 
 const applyTheme = (context: McpUiHostContext | undefined) => {

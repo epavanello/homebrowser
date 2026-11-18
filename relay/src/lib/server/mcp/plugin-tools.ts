@@ -26,7 +26,13 @@ import {
 	saveVersion,
 	type Plugin
 } from '#lib/server/plugins/store.ts';
-import { blockSchema, STAT_ICONS, viewImages, type ViewPayload } from '#lib/plugin-view/spec.ts';
+import {
+	blockSchema,
+	STAT_ICONS,
+	VIEW_META_KEY,
+	viewImages,
+	type ViewPayload
+} from '#lib/plugin-view/spec.ts';
 import { signImages } from '#lib/server/plugins/media.ts';
 import { LIVE_APP_URI, PLUGIN_VIEW_URI } from './app.ts';
 import type { McpRequestContext } from './endpoint.ts';
@@ -50,7 +56,7 @@ export const API_SUMMARY = `The script is the body of an async TypeScript functi
 Not available: evaluate, content, route, request, cookies, headers, frames, fetch, imports. Only fetch/XHR responses of the declared hosts are recorded, never sign-in or token endpoints. Navigation is limited to the declared hosts. Actions that pay, buy, book, send or delete pause the run for the owner's approval (script_resume). Keep scripts deterministic (no Date.now()/Math.random() decisions) so a paused run can resume.`;
 
 /** The view blocks in a few lines (plugin_save) */
-export const VIEW_SUMMARY = `Blocks: Stack {children, direction?: "column"|"row"}, List {items: "$.path to array", item: block, empty?}, Card {children, variant?: "inset"}, With {value: "$.path to an object", child: block} (shown only when present, "$" inside is that object: e.g. a quoted post in an inset Card), Header {title, subtitle?, image?, time?, link? (the item: a corner arrow), profile? (avatar and name link to it)}, Text {value, tone?: "default"|"muted"|"strong"}, Text clamps long values to a few lines with "Show more". Images {src: path to an image URL or a list of them, e.g. "$.media[*].url", size?: "sm"|"md"|"lg"} or Images {items: "$.media", src: "$.preview", video?: "$.isVideo" (boolean: play button), link?: "$.url" (opened on click), size?} (never cropped, height capped; several make a carousel; videos show their poster and play on the site), Stats {items: [{label, value, icon?: ${STAT_ICONS.join('|')}}]}, Fields {items: [{label, value}]}, Table {rows: "$.path to array", columns: [{label, value}]}, Badge {value} (a path to a list, e.g. "$.tags[*]", gives one badge each), Link {href, label?}. Values: a path ("$.author.name"; inside List.item and Table columns "$" is the current element), a template ("@{$.author.handle}") or literal text. Images show only from the plugin's hosts (add the image CDN to hosts, e.g. twimg.com). Example: {"type":"List","items":"$.items","item":{"type":"Card","children":[{"type":"Header","title":"$.author.name","subtitle":"@{$.author.handle}","time":"$.createdAt","link":"$.url"},{"type":"Text","value":"$.text"},{"type":"Images","src":"$.media[*].url"}]}}`;
+export const VIEW_SUMMARY = `Blocks: Stack {children, direction?: "column"|"row"}, List {items: "$.path to array", item: block, empty?, children?: "$.replies" (a thread: each item's replies, same shape, drawn indented and foldable), highlight?: "$.focused" (boolean: that item stands out, its branch opens), fold?: level from which replies start folded (default 3)}, Card {children, variant?: "inset"}, With {value: "$.path to an object", child: block} (shown only when present, "$" inside is that object: e.g. a quoted post in an inset Card), Header {title, subtitle?, image?, time?, link? (the item: a corner arrow), profile? (avatar and name link to it)}, Text {value, tone?: "default"|"muted"|"strong"}, Text clamps long values to a few lines with "Show more". Images {src: path to an image URL or a list of them, e.g. "$.media[*].url", size?: "sm"|"md"|"lg"} or Images {items: "$.media", src: "$.preview", video?: "$.isVideo" (boolean: play button), link?: "$.url" (opened on click), size?} (never cropped, height capped; several make a carousel; videos show their poster and play on the site), Stats {items: [{label, value, icon?: ${STAT_ICONS.join('|')}}]}, Fields {items: [{label, value}]}, Table {rows: "$.path to array", columns: [{label, value}]}, Badge {value} (a path to a list, e.g. "$.tags[*]", gives one badge each), Link {href, label?}. Values: a path ("$.author.name"; inside List.item and Table columns "$" is the current element), a template ("@{$.author.handle}") or literal text. Images show only from the plugin's hosts (add the image CDN to hosts, e.g. twimg.com). Example: {"type":"List","items":"$.items","item":{"type":"Card","children":[{"type":"Header","title":"$.author.name","subtitle":"@{$.author.handle}","time":"$.createdAt","link":"$.url"},{"type":"Text","value":"$.text"},{"type":"Images","src":"$.media[*].url"}]}}`;
 
 /** Plugin runs remember which plugin a paused execution belongs to */
 const holder = globalThis as typeof globalThis & {
@@ -200,7 +206,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					`- ${p.name} [${statusOf(p)}] (${v.hosts.join(', ')}): ${v.title}. ${clip(v.description, 300)}`
 			);
 			return text(
-				`${lines.join('\n')}\n\nplugin_describe shows a plugin's input, output and code; plugin_run runs it.`
+				`${lines.join('\n')}\n\nplugin_describe shows a plugin's input, output and code; plugin_run runs it (headless), plugin_show runs it and shows the result to the owner.`
 			);
 		}
 	);
@@ -254,91 +260,104 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 		}
 	);
 
-	server.registerTool(
-		'plugin_run',
-		{
-			title: 'Run a plugin',
-			description:
-				"Run a saved plugin in the owner's browser (a tab of its own, on the active machine) and get its JSON result. Input must match the plugin's schema (plugin_describe). Actions that pay, buy, book, send or delete pause it for the owner's approval: then call script_resume.",
-			inputSchema: z.object({
-				name: z.string().min(1).max(64),
-				input: z.record(z.string(), z.unknown()).optional().describe('Input object (default {})')
-			}),
-			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-			_meta: { ui: { resourceUri: PLUGIN_VIEW_URI }, 'ui/resourceUri': PLUGIN_VIEW_URI }
-		},
-		async ({ name, input }) =>
-			onMachine(async (machine) => {
-				const row = await getPlugin(ctx.userId, name);
-				if (!row) return failure(`No plugin named "${name}". plugin_search lists them.`);
-				if (row.disabled) return failure(`${name} is disabled by the owner.`);
-				const version = await getVersion(row.id, runnableVersion(row));
-				if (!version) return failure(`${name} has no runnable version.`);
-				const parsed = parseValue(version.inputSchema, input ?? {}, 'The input');
-				if (!parsed.ok) {
-					return failure(`${parsed.error}\nExpected: ${schemaToType(version.inputSchema)}`);
-				}
-				const outcome = await engine.start({
-					userId: ctx.userId,
-					machineId: machine.id,
-					machineName: machine.name,
-					clientName: ctx.clientName,
-					label: `plugin ${name} v${version.version}`,
-					pluginId: row.id,
-					code: assembleScript(version.code, parsed.data, schemaToType(version.inputSchema)),
-					hosts: version.hosts
-				});
-				if (outcome.status === 'paused') {
-					pausedPlugins.set(outcome.executionId, {
+	/**
+	 * Two tools, one run: `plugin_run` is headless (the agent reads the result and goes on, no
+	 * panel in the chat), `plugin_show` also draws the result as cards for the owner. Hosts link
+	 * a UI to a tool, not to a call, so the choice is the tool.
+	 */
+	const registerRun = (tool: 'plugin_run' | 'plugin_show', panel: boolean) =>
+		server.registerTool(
+			tool,
+			{
+				title: panel ? 'Run a plugin and show its result' : 'Run a plugin',
+				description: panel
+					? 'Like plugin_run, and the result is also shown to the owner in the chat as cards (the plugin\'s view). Use it when the owner wants to see the result ("show me", "give me the latest posts"); for your own reading (exploring, deciding, chaining runs) use plugin_run, which draws nothing.'
+					: "Run a saved plugin in the owner's browser (a tab of its own, on the active machine) and get its JSON result, with nothing drawn in the chat: for your own reading. To show the result to the owner as cards, use plugin_show. Input must match the plugin's schema (plugin_describe). Actions that pay, buy, book, send or delete pause it for the owner's approval: then call script_resume.",
+				inputSchema: z.object({
+					name: z.string().min(1).max(64),
+					input: z.record(z.string(), z.unknown()).optional().describe('Input object (default {})')
+				}),
+				annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+				...(panel
+					? { _meta: { ui: { resourceUri: PLUGIN_VIEW_URI }, 'ui/resourceUri': PLUGIN_VIEW_URI } }
+					: {})
+			},
+			async ({ name, input }) =>
+				onMachine(async (machine) => {
+					const row = await getPlugin(ctx.userId, name);
+					if (!row) return failure(`No plugin named "${name}". plugin_search lists them.`);
+					if (row.disabled) return failure(`${name} is disabled by the owner.`);
+					const version = await getVersion(row.id, runnableVersion(row));
+					if (!version) return failure(`${name} has no runnable version.`);
+					const parsed = parseValue(version.inputSchema, input ?? {}, 'The input');
+					if (!parsed.ok) {
+						return failure(`${parsed.error}\nExpected: ${schemaToType(version.inputSchema)}`);
+					}
+					const outcome = await engine.start({
+						userId: ctx.userId,
+						machineId: machine.id,
+						machineName: machine.name,
+						clientName: ctx.clientName,
+						label: `plugin ${name} v${version.version}`,
 						pluginId: row.id,
-						outputSchema: version.outputSchema
+						code: assembleScript(version.code, parsed.data, schemaToType(version.inputSchema)),
+						hosts: version.hosts
 					});
-				}
-				const { result, error } = outcomeResult(outcome, {
-					schema: version.outputSchema,
-					name
-				});
-				if (outcome.status !== 'paused' && outcome.status !== 'unavailable') {
-					await recordRun(row.id, error);
-				}
-				await log('plugin_run', `${name} v${version.version}`, error, machine);
-				const draft =
-					row.activeVersion === null
-						? `\n(Ran draft v${version.version}: the owner has not reviewed this plugin yet.)`
-						: '';
-				// The chat panel (MCP App) draws the plugin's view of the result, if it declares one
-				const view = version.view ? blockSchema.safeParse(version.view) : null;
-				const data = outcome.status === 'completed' && !error ? outcome.result : null;
-				const payload: ViewPayload = {
-					plugin: { name, version: version.version, title: version.title },
-					status:
-						outcome.status === 'completed'
-							? error
-								? 'failed'
-								: 'completed'
-							: outcome.status === 'paused'
-								? 'paused'
-								: outcome.status === 'failed'
+					if (outcome.status === 'paused') {
+						pausedPlugins.set(outcome.executionId, {
+							pluginId: row.id,
+							outputSchema: version.outputSchema
+						});
+					}
+					const { result, error } = outcomeResult(outcome, {
+						schema: version.outputSchema,
+						name
+					});
+					if (outcome.status !== 'paused' && outcome.status !== 'unavailable') {
+						await recordRun(row.id, error);
+					}
+					await log(tool, `${name} v${version.version}`, error, machine);
+					const draft =
+						row.activeVersion === null
+							? `\n(Ran draft v${version.version}: the owner has not reviewed this plugin yet.)`
+							: '';
+					const [first, ...rest] = result.content;
+					const text =
+						first?.type === 'text'
+							? { ...result, content: [{ ...first, text: first.text + draft }, ...rest] }
+							: result;
+					if (!panel) return text;
+					// The chat panel (MCP App) draws the plugin's view of the result, if it declares one
+					const view = version.view ? blockSchema.safeParse(version.view) : null;
+					const data = outcome.status === 'completed' && !error ? outcome.result : null;
+					const payload: ViewPayload = {
+						plugin: { name, version: version.version, title: version.title },
+						status:
+							outcome.status === 'completed'
+								? error
 									? 'failed'
-									: 'unavailable',
-					view: view?.success ? view.data : null,
-					data,
-					images:
-						view?.success && data !== null
-							? signImages(viewImages(view.data, data), version.hosts)
-							: {},
-					...(error ? { message: error.split('\n')[0] } : {}),
-					...(outcome.status === 'paused' ? { message: "Waiting for the owner's approval." } : {})
-				};
-				const [first, ...rest] = result.content;
-				return {
-					...(first?.type === 'text'
-						? { ...result, content: [{ ...first, text: first.text + draft }, ...rest] }
-						: result),
-					structuredContent: payload
-				};
-			})
-	);
+									: 'completed'
+								: outcome.status === 'paused'
+									? 'paused'
+									: outcome.status === 'failed'
+										? 'failed'
+										: 'unavailable',
+						view: view?.success ? view.data : null,
+						data,
+						images:
+							view?.success && data !== null
+								? signImages(viewImages(view.data, data), version.hosts)
+								: {},
+						...(error ? { message: error.split('\n')[0] } : {}),
+						...(outcome.status === 'paused' ? { message: "Waiting for the owner's approval." } : {})
+					};
+					// The panel's payload rides in _meta: for the app, not the model. The model gets the
+					// result once, as text (structuredContent would hand it the view and signed links too)
+					return { ...text, _meta: { [VIEW_META_KEY]: payload } };
+				})
+		);
+	registerRun('plugin_run', false);
+	registerRun('plugin_show', true);
 
 	server.registerTool(
 		'script_run',

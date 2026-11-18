@@ -709,14 +709,16 @@ async function pluginFlows(origin: string) {
 		`plugin_run with the schema default (3): ${viaPlugin.text.slice(0, 800)}`
 	);
 	const structured = await rpc('tools/call', {
-		name: 'plugin_run',
+		name: 'plugin_show',
 		arguments: { name: 'fixture.feed' }
 	});
+	const panel = structured._meta?.['homebrowser/view'];
 	assert(
-		structured.structuredContent?.status === 'completed' &&
-			structured.structuredContent.view?.type === 'Stack' &&
-			structured.structuredContent.data?.items?.length === 3,
-		`plugin_run hands its view and data to the chat panel: ${JSON.stringify(structured.structuredContent).slice(0, 300)}`
+		panel?.status === 'completed' &&
+			panel.view?.type === 'Stack' &&
+			panel.data?.items?.length === 3 &&
+			structured.structuredContent === undefined,
+		`plugin_run hands its view and data to the chat panel only (_meta): ${JSON.stringify(panel).slice(0, 300)}`
 	);
 	const toolList = (await rpc('tools/list')).tools as {
 		name: string;
@@ -724,11 +726,21 @@ async function pluginFlows(origin: string) {
 	}[];
 	assert(
 		/^ui:\/\/homebrowser\/plugin-view-[0-9a-f]{12}\.html$/.test(
-			toolList.find((tool) => tool.name === 'plugin_run')?._meta?.ui?.resourceUri ?? ''
-		),
-		'plugin_run links the plugin view panel'
+			toolList.find((tool) => tool.name === 'plugin_show')?._meta?.ui?.resourceUri ?? ''
+		) && !toolList.find((tool) => tool.name === 'plugin_run')?._meta?.ui,
+		'plugin_show links the plugin view panel, plugin_run (headless) does not'
 	);
-	step('plugin_save → plugin_search → plugin_describe → plugin_run (input validated, defaults)');
+	const headless = await rpc('tools/call', {
+		name: 'plugin_run',
+		arguments: { name: 'fixture.feed' }
+	});
+	assert(
+		!headless._meta?.['homebrowser/view'] && headless.structuredContent === undefined,
+		'plugin_run (headless) sends no panel payload'
+	);
+	step(
+		'plugin_save → plugin_search → plugin_describe → plugin_run / plugin_show (input validated, defaults)'
+	);
 	if (process.env.HOST_URL) await pluginViewFlows(process.env.HOST_URL);
 
 	// Agents learn about saved plugins up front (instructions) and when they open the site
@@ -786,7 +798,7 @@ async function pluginFlows(origin: string) {
 async function pluginViewFlows(hostUrl: string) {
 	const VIEW_URI: string = (
 		(await rpc('tools/list')).tools as { name: string; _meta: { ui: { resourceUri: string } } }[]
-	).find((tool) => tool.name === 'plugin_run')!._meta.ui.resourceUri;
+	).find((tool) => tool.name === 'plugin_show')!._meta.ui.resourceUri;
 	const hostPage = await context.newPage();
 	hostPage.setDefaultTimeout(90_000);
 	await hostPage.route(`${RELAY}/mcp`, async (route) => {
@@ -803,7 +815,7 @@ async function pluginViewFlows(hostUrl: string) {
 	});
 	const args = encodeURIComponent(JSON.stringify({ name: 'fixture.feed', input: { count: 3 } }));
 	await hostPage.goto(
-		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=plugin_run&resource=${encodeURIComponent(VIEW_URI)}&args=${args}`
+		`${hostUrl}#relay=${encodeURIComponent(RELAY)}&token=${encodeURIComponent(token.access_token)}&tool=plugin_show&resource=${encodeURIComponent(VIEW_URI)}&args=${args}`
 	);
 	const panel = hostPage.frameLocator('#app');
 	await panel.getByText('Post 3').waitFor();

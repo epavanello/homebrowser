@@ -190,7 +190,9 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   shortened links, images never cropped (one at its own width, several in a carousel with
   arrows, dots and a counter; video posters with a play button that opens the item on its
   site), headers whose avatar and name open the profile and whose corner arrow opens the item,
-  stats as plain text with optional icons (nothing to click there). A plugin without a view
+  stats as plain text with optional icons (nothing to click there), threads (a List with
+  `children`: replies indented under a rail that folds them, one item highlighted with its branch
+  open). A plugin without a view
   gets a short notice there.
   The view is data, not code: no plugin author runs anything in the owner's chat. It is checked
   strictly when saved (`#lib/plugin-view/spec.ts`): only known blocks and fields, and every path

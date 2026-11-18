@@ -58,7 +58,20 @@ const statItem = z.object({ label, value, icon: z.enum(STAT_ICONS).optional() })
 
 export type Block =
 	| { type: 'Stack'; direction?: 'column' | 'row'; children: Block[] }
-	| { type: 'List'; items: string; item: Block; empty?: string }
+	/**
+	 * `children`: a path, in each item, to its replies (same shape): the list becomes a thread,
+	 * replies indented under a rail that folds them; levels from `fold` (default 3) start folded.
+	 * `highlight`: a boolean in each item; that item stands out and the branch to it opens.
+	 */
+	| {
+			type: 'List';
+			items: string;
+			item: Block;
+			empty?: string;
+			children?: string;
+			highlight?: string;
+			fold?: number;
+	  }
 	| { type: 'Card'; variant?: 'default' | 'inset'; children: Block[] }
 	/** `child` with `$` = `value`, shown only when `value` is present (a quoted post) */
 	| { type: 'With'; value: string; child: Block }
@@ -105,7 +118,10 @@ export const blockSchema: z.ZodType<Block> = z.lazy(() =>
 				type: z.literal('List'),
 				items: value,
 				item: blockSchema,
-				empty: z.string().max(200).optional()
+				empty: z.string().max(200).optional(),
+				children: value.optional(),
+				highlight: value.optional(),
+				fold: z.number().int().min(1).max(10).optional()
 			})
 			.strict(),
 		z
@@ -434,7 +450,24 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 				return;
 			case 'List': {
 				const items = list(scope, block.items, `${where}.items`);
-				if (items) visit(block.item, items, `${where}.item`, depth + 1);
+				if (!items) return;
+				visit(block.item, items, `${where}.item`, depth + 1);
+				if (block.children) {
+					// Replies are drawn with the same item block: their schema must fit it too
+					const replies = list(items, block.children, `${where}.children`);
+					if (replies) visit(block.item, replies, `${where}.item (for children)`, depth + 1);
+				}
+				if (block.highlight) {
+					const found = block.highlight.startsWith('$')
+						? resolve(items, block.highlight, root)
+						: null;
+					if (typeof found === 'string') problems.push(`${where}.highlight: ${found}`);
+					else if (!found || found.kind !== 'boolean' || found.many) {
+						problems.push(
+							`${where}.highlight: must be a path to a boolean of each item (true: the item to bring forward).`
+						);
+					}
+				}
 				return;
 			}
 			case 'With': {
@@ -572,8 +605,16 @@ export function viewImages(view: Block, data: unknown): string[] {
 				for (const child of block.children) visit(child, scope);
 				return;
 			case 'List': {
-				const items = readPath(scope, block.items);
-				if (Array.isArray(items)) for (const item of items.slice(0, 200)) visit(block.item, item);
+				let budget = 400;
+				const walk = (items: unknown, level: number) => {
+					if (!Array.isArray(items) || level > 12) return;
+					for (const item of items.slice(0, 200)) {
+						if (budget-- <= 0) return;
+						visit(block.item, item);
+						if (block.children) walk(readPath(item, block.children), level + 1);
+					}
+				};
+				walk(readPath(scope, block.items), 0);
 				return;
 			}
 			case 'With': {
@@ -604,6 +645,9 @@ export function viewImages(view: Block, data: unknown): string[] {
 }
 
 /** What `plugin_run` sends the chat panel (`structuredContent`) */
+/** Where plugin_run puts the panel's payload in the tool result's _meta (app only, not the model) */
+export const VIEW_META_KEY = 'homebrowser/view';
+
 export type ViewPayload = {
 	plugin: { name: string; version: number; title: string };
 	status: 'completed' | 'failed' | 'paused' | 'unavailable';

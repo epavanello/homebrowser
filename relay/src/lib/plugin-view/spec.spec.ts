@@ -246,6 +246,57 @@ describe('media, profiles and badge lists', () => {
 	});
 });
 
+describe('threads (List with children)', () => {
+	const threadSchema = {
+		type: 'object',
+		properties: { comments: { type: 'array', items: { $ref: '#/$defs/comment' } } },
+		$defs: {
+			comment: {
+				type: 'object',
+				properties: {
+					author: { type: 'string' },
+					body: { type: 'string' },
+					avatar: { type: ['string', 'null'] },
+					focused: { type: 'boolean' },
+					replies: { type: 'array', items: { $ref: '#/$defs/comment' } }
+				}
+			}
+		}
+	};
+	const thread = {
+		type: 'List',
+		items: '$.comments',
+		children: '$.replies',
+		highlight: '$.focused',
+		item: {
+			type: 'Stack',
+			children: [
+				{ type: 'Header', title: '$.author', image: '$.avatar' },
+				{ type: 'Text', value: '$.body' }
+			]
+		}
+	};
+
+	test('replies of the same shape, a boolean highlight', () => {
+		expect(checkView(thread, threadSchema)).toMatchObject({ ok: true });
+		const wrong = checkView({ ...thread, highlight: '$.body', children: '$.author' }, threadSchema);
+		expect(wrong.ok).toBe(false);
+		if (!wrong.ok) {
+			expect(wrong.problems.join('\n')).toMatch(/children: \$\.author is string/);
+			expect(wrong.problems.join('\n')).toMatch(/highlight: must be a path to a boolean/);
+		}
+	});
+
+	test('images deep in the replies are signed too', () => {
+		const data = {
+			comments: [
+				{ avatar: 'https://a/1.png', replies: [{ avatar: 'https://a/2.png', replies: [] }] }
+			]
+		};
+		expect(viewImages(thread as never, data)).toEqual(['https://a/1.png', 'https://a/2.png']);
+	});
+});
+
 describe('nested values (With)', () => {
 	const schema = {
 		type: 'object',

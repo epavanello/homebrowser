@@ -3,8 +3,9 @@
 
 	export const viewBlockVariants = tv({
 		slots: {
-			stack: 'flex min-w-0 flex-col gap-3',
-			row: 'flex min-w-0 flex-wrap items-center gap-2',
+			// empty: a row of badges with nothing to show takes no room
+			stack: 'flex min-w-0 flex-col gap-3 empty:hidden',
+			row: 'flex min-w-0 flex-wrap items-center gap-2 empty:hidden',
 			list: 'flex min-w-0 flex-col gap-3',
 			entry:
 				'min-w-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-500 motion-safe:fill-mode-both',
@@ -70,6 +71,7 @@
 	import { readPath, readText, type Block, type StatIcon } from '#lib/plugin-view/spec.ts';
 	import ViewImages, { type MediaEntry } from './view-images.svelte';
 	import ViewText from './view-text.svelte';
+	import ViewThread from './view-thread.svelte';
 	import Self from './view-block.svelte';
 
 	/**
@@ -170,7 +172,10 @@
 </script>
 
 {#if block.type === 'Stack'}
-	<div class={block.direction === 'row' ? styles.row() : styles.stack()}>
+	<div
+		class={block.direction === 'row' ? styles.row() : styles.stack()}
+		data-slot="view-{block.direction ?? 'column'}"
+	>
 		{#each block.children as child, index (index)}
 			<Self block={child} {data} {images} {openLink} />
 		{/each}
@@ -182,6 +187,8 @@
 			<Inbox class="size-5 opacity-60" />
 			{block.empty ?? 'Nothing to show.'}
 		</p>
+	{:else if block.children}
+		<ViewThread {block} {items} {images} {openLink} />
 	{:else}
 		<div class={styles.list()}>
 			{#each items as item, index (index)}

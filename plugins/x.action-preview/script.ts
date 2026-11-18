@@ -8,6 +8,7 @@ type Input = {
 	targetUrl?: string;
 	text: string;
 	longPosts?: boolean;
+	schedule?: string;
 };
 
 export default async function run(page: Page, input: Input) {
@@ -235,6 +236,48 @@ export default async function run(page: Page, input: Input) {
 			`${length} characters as X counts them (URLs 23, emoji 2), the limit is ${LIMIT}${input.longPosts ? '' : ' (25,000 with longPosts for Premium accounts)'}.`
 		);
 
+	// schedule, as x.post takes it: shown on the draft, checked like x.post checks it
+	let sendAt: string | null = null;
+	if (input.schedule) {
+		const m = String(input.schedule)
+			.trim()
+			.match(
+				/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
+			);
+		if (!m)
+			problems.push(
+				`schedule: "${input.schedule}" is not a date and time (2026-11-20T09:30, or with +01:00).`
+			);
+		else {
+			const [y, mo, d, h, mi] = m.slice(1, 6).map(Number) as [
+				number,
+				number,
+				number,
+				number,
+				number
+			];
+			const zone = m[6];
+			const offset = !zone
+				? null
+				: zone === 'Z'
+					? 0
+					: (zone[0] === '-' ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2)));
+			const two = (n: number) => String(n).padStart(2, '0');
+			const at = Date.UTC(y, mo - 1, d, h, mi) - (offset ?? 0) * 60000;
+			const slack = offset === null ? 14 * 3600e3 : 0;
+			if (isNaN(at) || mo < 1 || mo > 12 || d < 1 || d > 31)
+				problems.push(`schedule: "${input.schedule}" is not a valid date.`);
+			else if (at + slack < Date.now() + 5 * 60000)
+				problems.push('schedule: the time must be at least 5 minutes in the future.');
+			else if (at - slack > Date.now() + 540 * 86400e3)
+				problems.push('schedule: X schedules at most about 18 months ahead.');
+			sendAt =
+				offset === null
+					? `${y}-${two(mo)}-${two(d)} ${two(h)}:${two(mi)} (the browser's time zone)`
+					: `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+		}
+	}
+
 	let target: any = null;
 	const replies: any[] = [];
 	if (id) {
@@ -302,6 +345,7 @@ export default async function run(page: Page, input: Input) {
 			text,
 			length,
 			limit: LIMIT,
+			sendAt,
 			quoted: kind === 'quote' ? target : null
 		}
 	};

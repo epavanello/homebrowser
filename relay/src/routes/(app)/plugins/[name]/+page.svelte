@@ -8,13 +8,16 @@
 	import {
 		Boundary,
 		Callout,
+		ChipList,
 		CodeBlock,
 		ConfirmDialog,
 		ItemList,
 		KeyValueList,
 		Page,
+		SchemaView,
 		Section,
-		StatusBadge
+		StatusBadge,
+		VersionSelect
 	} from '#lib/components/app/index.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -104,7 +107,32 @@
 			/>
 		{/if}
 
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<VersionSelect
+				value={shown.version}
+				versions={plugin.versions.map((v) => ({
+					version: v.version,
+					label:
+						v.version === plugin.activeVersion
+							? 'active'
+							: v.version === plugin.latestVersion
+								? 'latest'
+								: undefined
+				}))}
+				onSelect={(v) =>
+					// versionHref is already resolved against the app base path
+					// eslint-disable-next-line svelte/no-navigation-without-resolve
+					goto(versionHref(v))}
+			/>
+			<ChipList items={shown.hosts} label="Hosts" />
+		</div>
+
 		<Section title="Version {shown.version}">
+			{#if shown.description}
+				<p class="mb-4 max-w-prose text-sm leading-relaxed whitespace-pre-line">
+					{shown.description}
+				</p>
+			{/if}
 			<KeyValueList
 				columns={2}
 				items={[
@@ -120,18 +148,13 @@
 						value: shown.author === 'owner' ? 'You' : (shown.clientName ?? 'An agent')
 					},
 					{ label: 'Saved', value: shown.createdAt, type: 'datetime' },
-					{ label: 'Hosts', value: shown.hosts, type: 'list' },
-					{ label: 'Note', value: shown.note },
 					{ label: 'Input', value: shown.inputType, type: 'mono' },
-					{
-						label: 'Runs',
-						value: `${plugin.runCount} (${plugin.failCount} failed)`
-					},
+					{ label: 'Runs', value: `${plugin.runCount} (${plugin.failCount} failed)` },
 					{ label: 'Last run', value: plugin.lastRunAt, type: 'datetime' },
-					{ label: 'Last error', value: plugin.lastError }
+					...(shown.note ? [{ label: 'Note', value: shown.note }] : []),
+					...(plugin.lastError ? [{ label: 'Last error', value: plugin.lastError }] : [])
 				]}
 			/>
-			<p class="mt-3 text-sm whitespace-pre-line text-muted-foreground">{shown.description}</p>
 		</Section>
 
 		<Section
@@ -163,16 +186,26 @@
 					</div>
 				</div>
 			{:else}
-				<CodeBlock code={shown.code} label="Code" />
+				<CodeBlock code={shown.code} html={shown.codeHtml} label="Code" />
 			{/if}
 		</Section>
 
-		<Section title="Input schema">
-			<CodeBlock code={shown.inputSchema} label="Input schema" size="auto" />
+		<Section title="Input" description="What an agent passes to plugin_run.">
+			<SchemaView
+				schema={shown.inputSchemaValue}
+				raw={shown.inputSchema}
+				rawHtml={shown.inputSchemaHtml}
+				label="Input schema"
+			/>
 		</Section>
-		{#if shown.outputSchema}
-			<Section title="Output schema">
-				<CodeBlock code={shown.outputSchema} label="Output schema" size="auto" />
+		{#if shown.outputSchemaValue}
+			<Section title="Output" description="What the plugin returns.">
+				<SchemaView
+					schema={shown.outputSchemaValue}
+					raw={shown.outputSchema ?? undefined}
+					rawHtml={shown.outputSchemaHtml}
+					label="Output schema"
+				/>
 			</Section>
 		{/if}
 

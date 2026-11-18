@@ -18,6 +18,7 @@ import {
 	setDisabled,
 	type Plugin
 } from '#lib/server/plugins/store.ts';
+import { highlight } from '#lib/server/plugins/highlight.ts';
 
 const name = z.string().min(1).max(64);
 
@@ -71,9 +72,18 @@ export const getPlugin = query(
 				description: shown.description,
 				hosts: shown.hosts,
 				inputSchema: JSON.stringify(shown.inputSchema, null, 2),
+				inputSchemaValue: shown.inputSchema,
+				inputSchemaHtml: await highlight(JSON.stringify(shown.inputSchema, null, 2), 'json').catch(
+					() => null
+				),
 				inputType: schemaToType(shown.inputSchema),
 				outputSchema: shown.outputSchema ? JSON.stringify(shown.outputSchema, null, 2) : null,
+				outputSchemaValue: shown.outputSchema,
+				outputSchemaHtml: shown.outputSchema
+					? await highlight(JSON.stringify(shown.outputSchema, null, 2), 'json').catch(() => null)
+					: null,
 				code: shown.code,
+				codeHtml: await highlight(shown.code, 'typescript').catch(() => null),
 				author: shown.author,
 				clientName: shown.clientName,
 				note: shown.note,

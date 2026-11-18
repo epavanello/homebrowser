@@ -1,113 +1,102 @@
 {
-  "$schema": "../plugin.schema.json",
-  "name": "x.react",
-  "version": 1,
-  "title": "Like, repost or bookmark an X post (or undo it)",
-  "description": "ACTS: likes, reposts (plain repost, not quote) or bookmarks one X post with the owner's account, or undoes it, by clicking X's own button on the post's page and waiting for X to confirm. Use it only after the owner said yes to that action on that post. Already in that state is reported (already: true) and nothing is clicked. dryRun: true reads the current state and clicks nothing. To quote or reply use x.post. Needs the owner logged in to x.com (otherwise it fails saying so).",
-  "category": "social",
-  "tags": ["x", "twitter", "like", "repost", "bookmark"],
-  "author": {
-    "name": "Homebrowser",
-    "github": "epavanello"
-  },
-  "accent": "#0f1419",
-  "hosts": ["x.com", "twimg.com"],
-  "prompts": [
-    "Like this X post",
-    "Bookmark this X post for later",
-    "Undo my repost of this post"
-  ],
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "url": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 300,
-        "description": "Post link (https://x.com/name/status/123…) or id"
-      },
-      "action": {
-        "type": "string",
-        "enum": [
-          "like",
-          "unlike",
-          "repost",
-          "unrepost",
-          "bookmark",
-          "unbookmark"
-        ]
-      },
-      "dryRun": {
-        "type": "boolean",
-        "default": false,
-        "description": "Check the state, click nothing"
-      }
-    },
-    "required": ["url", "action"],
-    "additionalProperties": false
-  },
-  "outputSchema": {
-    "type": "object",
-    "properties": {
-      "url": {
-        "type": "string"
-      },
-      "action": {
-        "type": "string"
-      },
-      "done": {
-        "type": "boolean",
-        "description": "The click went through and X confirmed it"
-      },
-      "already": {
-        "type": "boolean",
-        "description": "It was already in that state: nothing clicked"
-      },
-      "dryRun": {
-        "type": "boolean"
-      }
-    },
-    "required": ["url", "action", "done", "already", "dryRun"]
-  },
-  "view": {
-    "type": "Card",
-    "children": [
-      {
-        "type": "Header",
-        "title": "$.action",
-        "subtitle": "$.url",
-        "link": "$.url"
-      },
-      {
-        "type": "Fields",
-        "items": [
-          {
-            "label": "Done",
-            "value": "$.done"
-          },
-          {
-            "label": "Already so",
-            "value": "$.already"
-          },
-          {
-            "label": "Dry run",
-            "value": "$.dryRun"
-          }
-        ]
-      }
-    ]
-  },
-  "example": {
-    "input": {
-      "url": "https://x.com/lumenlabs/status/1850000000000000001",
-      "action": "like"
-    },
-    "output": {
-      "url": "https://x.com/lumenlabs/status/1850000000000000001",
-      "action": "like",
-      "done": true,
-      "already": false,
-      "dryRun": false
-    }
-  }
+	"$schema": "../plugin.schema.json",
+	"name": "x.react",
+	"version": 1,
+	"title": "Like, repost or bookmark an X post (or undo it)",
+	"description": "ACTS: likes, reposts (plain repost, not quote) or bookmarks one X post with the owner's account, or undoes it, by clicking X's own button on the post's page and waiting for X to confirm. Use it only after the owner said yes to that action on that post. Already in that state is reported (already: true) and nothing is clicked. dryRun: true reads the current state and clicks nothing. To quote or reply use x.post. Needs the owner logged in to x.com (otherwise it fails saying so).",
+	"category": "social",
+	"tags": ["x", "twitter", "like", "repost", "bookmark"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#0f1419",
+	"hosts": ["x.com", "twimg.com"],
+	"prompts": ["Like this X post", "Bookmark this X post for later", "Undo my repost of this post"],
+	"inputSchema": {
+		"type": "object",
+		"properties": {
+			"url": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "Post link (https://x.com/name/status/123…) or id"
+			},
+			"action": {
+				"type": "string",
+				"enum": ["like", "unlike", "repost", "unrepost", "bookmark", "unbookmark"]
+			},
+			"dryRun": {
+				"type": "boolean",
+				"default": false,
+				"description": "Check the state, click nothing"
+			}
+		},
+		"required": ["url", "action"],
+		"additionalProperties": false
+	},
+	"outputSchema": {
+		"type": "object",
+		"properties": {
+			"url": {
+				"type": "string"
+			},
+			"action": {
+				"type": "string"
+			},
+			"done": {
+				"type": "boolean",
+				"description": "The click went through and X confirmed it"
+			},
+			"already": {
+				"type": "boolean",
+				"description": "It was already in that state: nothing clicked"
+			},
+			"dryRun": {
+				"type": "boolean"
+			}
+		},
+		"required": ["url", "action", "done", "already", "dryRun"]
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Header",
+				"title": "$.action",
+				"subtitle": "$.url",
+				"link": "$.url"
+			},
+			{
+				"type": "Fields",
+				"items": [
+					{
+						"label": "Done",
+						"value": "$.done"
+					},
+					{
+						"label": "Already so",
+						"value": "$.already"
+					},
+					{
+						"label": "Dry run",
+						"value": "$.dryRun"
+					}
+				]
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"url": "https://x.com/lumenlabs/status/1850000000000000001",
+			"action": "like"
+		},
+		"output": {
+			"url": "https://x.com/lumenlabs/status/1850000000000000001",
+			"action": "like",
+			"done": true,
+			"already": false,
+			"dryRun": false
+		}
+	}
 }

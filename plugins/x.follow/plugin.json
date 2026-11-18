@@ -1,101 +1,101 @@
 {
-  "$schema": "../plugin.schema.json",
-  "name": "x.follow",
-  "version": 1,
-  "title": "Follow or unfollow an X account",
-  "description": "ACTS: follows or unfollows one X account with the owner's account, with X's own button on the profile (unfollow confirms X's dialog), and checks that the button changed. Use it only after the owner said yes. Already following (or not) is reported and nothing is clicked; dryRun: true clicks nothing. Protected accounts get a follow request, as on X. Needs the owner logged in to x.com (otherwise it fails saying so).",
-  "category": "social",
-  "tags": ["x", "twitter", "follow"],
-  "author": {
-    "name": "Homebrowser",
-    "github": "epavanello"
-  },
-  "accent": "#0f1419",
-  "hosts": ["x.com", "twimg.com"],
-  "prompts": ["Follow @someone on X", "Unfollow this X account"],
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "handle": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 200,
-        "description": "@name, name or https://x.com/name"
-      },
-      "action": {
-        "type": "string",
-        "enum": ["follow", "unfollow"]
-      },
-      "dryRun": {
-        "type": "boolean",
-        "default": false
-      }
-    },
-    "required": ["handle", "action"],
-    "additionalProperties": false
-  },
-  "outputSchema": {
-    "type": "object",
-    "properties": {
-      "url": {
-        "type": "string"
-      },
-      "action": {
-        "type": "string"
-      },
-      "done": {
-        "type": "boolean",
-        "description": "The click went through and X confirmed it"
-      },
-      "already": {
-        "type": "boolean",
-        "description": "It was already in that state: nothing clicked"
-      },
-      "dryRun": {
-        "type": "boolean"
-      }
-    },
-    "required": ["url", "action", "done", "already", "dryRun"]
-  },
-  "view": {
-    "type": "Card",
-    "children": [
-      {
-        "type": "Header",
-        "title": "$.action",
-        "subtitle": "$.url",
-        "link": "$.url"
-      },
-      {
-        "type": "Fields",
-        "items": [
-          {
-            "label": "Done",
-            "value": "$.done"
-          },
-          {
-            "label": "Already so",
-            "value": "$.already"
-          },
-          {
-            "label": "Dry run",
-            "value": "$.dryRun"
-          }
-        ]
-      }
-    ]
-  },
-  "example": {
-    "input": {
-      "handle": "@devonbuilds",
-      "action": "follow"
-    },
-    "output": {
-      "url": "https://x.com/devonbuilds",
-      "action": "follow",
-      "done": true,
-      "already": false,
-      "dryRun": false
-    }
-  }
+	"$schema": "../plugin.schema.json",
+	"name": "x.follow",
+	"version": 1,
+	"title": "Follow or unfollow an X account",
+	"description": "ACTS: follows or unfollows one X account with the owner's account, with X's own button on the profile (unfollow confirms X's dialog), and checks that the button changed. Use it only after the owner said yes. Already following (or not) is reported and nothing is clicked; dryRun: true clicks nothing. Protected accounts get a follow request, as on X. Needs the owner logged in to x.com (otherwise it fails saying so).",
+	"category": "social",
+	"tags": ["x", "twitter", "follow"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#0f1419",
+	"hosts": ["x.com", "twimg.com"],
+	"prompts": ["Follow @someone on X", "Unfollow this X account"],
+	"inputSchema": {
+		"type": "object",
+		"properties": {
+			"handle": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200,
+				"description": "@name, name or https://x.com/name"
+			},
+			"action": {
+				"type": "string",
+				"enum": ["follow", "unfollow"]
+			},
+			"dryRun": {
+				"type": "boolean",
+				"default": false
+			}
+		},
+		"required": ["handle", "action"],
+		"additionalProperties": false
+	},
+	"outputSchema": {
+		"type": "object",
+		"properties": {
+			"url": {
+				"type": "string"
+			},
+			"action": {
+				"type": "string"
+			},
+			"done": {
+				"type": "boolean",
+				"description": "The click went through and X confirmed it"
+			},
+			"already": {
+				"type": "boolean",
+				"description": "It was already in that state: nothing clicked"
+			},
+			"dryRun": {
+				"type": "boolean"
+			}
+		},
+		"required": ["url", "action", "done", "already", "dryRun"]
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Header",
+				"title": "$.action",
+				"subtitle": "$.url",
+				"link": "$.url"
+			},
+			{
+				"type": "Fields",
+				"items": [
+					{
+						"label": "Done",
+						"value": "$.done"
+					},
+					{
+						"label": "Already so",
+						"value": "$.already"
+					},
+					{
+						"label": "Dry run",
+						"value": "$.dryRun"
+					}
+				]
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"handle": "@devonbuilds",
+			"action": "follow"
+		},
+		"output": {
+			"url": "https://x.com/devonbuilds",
+			"action": "follow",
+			"done": true,
+			"already": false,
+			"dryRun": false
+		}
+	}
 }

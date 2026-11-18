@@ -1,408 +1,401 @@
 {
-  "$schema": "../plugin.schema.json",
-  "name": "x.analytics",
-  "version": 1,
-  "title": "Your X account analytics for a period, with your top posts by impressions",
-  "description": "Reads the owner's X analytics (needs X Premium: X shows analytics to Premium accounts only) from X's own account_analytics responses, for 7 days, 2 or 4 weeks, 3 months or a year: totals (impressions, likes, replies, reposts, quotes, bookmarks, follows and unfollows, posts and replies written; engagements, profile visits and link clicks summed over the period's posts), the same totals for the period before, followers (verified, active in the last 24 h), the engagement rate and the period's posts ranked by impressions with their own metrics. X's numbers update with a delay of a few hours. Read only. Needs the owner logged in to x.com (otherwise it fails saying so).",
-  "category": "social",
-  "tags": ["x", "twitter", "analytics", "metrics", "growth"],
-  "author": {
-    "name": "Homebrowser",
-    "github": "epavanello"
-  },
-  "accent": "#0f1419",
-  "hosts": ["x.com", "twimg.com"],
-  "prompts": [
-    "How did my X account do this week compared with last week?",
-    "Which of my X posts had the most impressions this month?"
-  ],
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "period": {
-        "type": "string",
-        "enum": ["7d", "2w", "4w", "3m", "1y"],
-        "default": "7d"
-      },
-      "top": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 50,
-        "default": 10,
-        "description": "Posts to return, by impressions"
-      }
-    },
-    "additionalProperties": false
-  },
-  "outputSchema": {
-    "type": "object",
-    "properties": {
-      "period": {
-        "type": "string"
-      },
-      "from": {
-        "type": ["string", "null"]
-      },
-      "to": {
-        "type": ["string", "null"]
-      },
-      "account": {
-        "type": "object",
-        "properties": {
-          "handle": {
-            "type": ["string", "null"]
-          },
-          "followers": {
-            "type": ["number", "null"]
-          },
-          "verifiedFollowers": {
-            "type": ["number", "null"]
-          },
-          "activeFollowers24h": {
-            "type": ["number", "null"]
-          }
-        }
-      },
-      "totals": {
-        "type": "object",
-        "properties": {
-          "impressions": {
-            "type": "integer"
-          },
-          "likes": {
-            "type": "integer"
-          },
-          "replies": {
-            "type": "integer"
-          },
-          "reposts": {
-            "type": "integer"
-          },
-          "quotes": {
-            "type": "integer"
-          },
-          "bookmarks": {
-            "type": "integer"
-          },
-          "follows": {
-            "type": "integer"
-          },
-          "unfollows": {
-            "type": "integer"
-          },
-          "postsCreated": {
-            "type": "integer"
-          },
-          "repliesCreated": {
-            "type": "integer"
-          },
-          "engagements": {
-            "type": "integer"
-          },
-          "profileVisits": {
-            "type": "integer"
-          },
-          "linkClicks": {
-            "type": "integer"
-          }
-        }
-      },
-      "previous": {
-        "type": "object",
-        "properties": {
-          "impressions": {
-            "type": "integer"
-          },
-          "likes": {
-            "type": "integer"
-          },
-          "replies": {
-            "type": "integer"
-          },
-          "reposts": {
-            "type": "integer"
-          },
-          "quotes": {
-            "type": "integer"
-          },
-          "bookmarks": {
-            "type": "integer"
-          },
-          "follows": {
-            "type": "integer"
-          },
-          "unfollows": {
-            "type": "integer"
-          },
-          "postsCreated": {
-            "type": "integer"
-          },
-          "repliesCreated": {
-            "type": "integer"
-          }
-        }
-      },
-      "engagementRate": {
-        "type": ["number", "null"],
-        "description": "Engagements per 100 impressions"
-      },
-      "postsInPeriod": {
-        "type": "integer"
-      },
-      "topPosts": {
-        "type": "array",
-        "items": {
-          "$ref": "#/$defs/apost"
-        }
-      }
-    },
-    "required": [
-      "period",
-      "account",
-      "totals",
-      "previous",
-      "postsInPeriod",
-      "topPosts"
-    ],
-    "$defs": {
-      "apost": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": ["string", "null"]
-          },
-          "reply": {
-            "type": "boolean"
-          },
-          "metrics": {
-            "type": "object",
-            "properties": {
-              "impressions": {
-                "type": "integer"
-              },
-              "engagements": {
-                "type": "integer"
-              },
-              "likes": {
-                "type": "integer"
-              },
-              "replies": {
-                "type": "integer"
-              },
-              "reposts": {
-                "type": "integer"
-              },
-              "bookmarks": {
-                "type": "integer"
-              },
-              "profileVisits": {
-                "type": "integer"
-              },
-              "linkClicks": {
-                "type": "integer"
-              },
-              "follows": {
-                "type": "integer"
-              }
-            }
-          }
-        },
-        "required": ["id", "url", "text", "metrics"]
-      }
-    }
-  },
-  "view": {
-    "type": "Stack",
-    "children": [
-      {
-        "type": "Card",
-        "children": [
-          {
-            "type": "Header",
-            "title": "X analytics",
-            "subtitle": "@{$.account.handle} · {$.period}"
-          },
-          {
-            "type": "Stats",
-            "items": [
-              {
-                "icon": "eye",
-                "label": "Impressions",
-                "value": "$.totals.impressions"
-              },
-              {
-                "icon": "heart",
-                "label": "Likes",
-                "value": "$.totals.likes"
-              },
-              {
-                "icon": "message",
-                "label": "Replies",
-                "value": "$.totals.replies"
-              },
-              {
-                "icon": "repeat",
-                "label": "Reposts",
-                "value": "$.totals.reposts"
-              },
-              {
-                "icon": "user",
-                "label": "Follows",
-                "value": "$.totals.follows"
-              },
-              {
-                "icon": "trend",
-                "label": "Engagement %",
-                "value": "$.engagementRate"
-              }
-            ]
-          },
-          {
-            "type": "Fields",
-            "items": [
-              {
-                "label": "Previous impressions",
-                "value": "$.previous.impressions"
-              },
-              {
-                "label": "Previous likes",
-                "value": "$.previous.likes"
-              },
-              {
-                "label": "Previous follows",
-                "value": "$.previous.follows"
-              },
-              {
-                "label": "Followers",
-                "value": "$.account.followers"
-              },
-              {
-                "label": "Posts in period",
-                "value": "$.postsInPeriod"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "type": "Table",
-        "rows": "$.topPosts",
-        "columns": [
-          {
-            "label": "Post",
-            "value": "$.text"
-          },
-          {
-            "label": "Impressions",
-            "value": "$.metrics.impressions"
-          },
-          {
-            "label": "Engagements",
-            "value": "$.metrics.engagements"
-          },
-          {
-            "label": "Likes",
-            "value": "$.metrics.likes"
-          },
-          {
-            "label": "Link",
-            "value": "$.url"
-          }
-        ]
-      }
-    ]
-  },
-  "example": {
-    "input": {
-      "period": "7d",
-      "top": 2
-    },
-    "output": {
-      "period": "7d",
-      "from": "2026-11-12T00:00:00.000Z",
-      "to": "2026-11-19T00:00:00.000Z",
-      "account": {
-        "handle": "maraquinn",
-        "followers": 5120,
-        "verifiedFollowers": 830,
-        "activeFollowers24h": 2900
-      },
-      "totals": {
-        "impressions": 48200,
-        "likes": 1310,
-        "replies": 204,
-        "reposts": 88,
-        "quotes": 12,
-        "bookmarks": 61,
-        "follows": 140,
-        "unfollows": 9,
-        "postsCreated": 6,
-        "repliesCreated": 31,
-        "engagements": 2410,
-        "profileVisits": 390,
-        "linkClicks": 75
-      },
-      "previous": {
-        "impressions": 31000,
-        "likes": 900,
-        "replies": 150,
-        "reposts": 52,
-        "quotes": 7,
-        "bookmarks": 40,
-        "follows": 95,
-        "unfollows": 11,
-        "postsCreated": 5,
-        "repliesCreated": 22
-      },
-      "engagementRate": 5,
-      "postsInPeriod": 37,
-      "topPosts": [
-        {
-          "id": "1850000000000000010",
-          "url": "https://x.com/maraquinn/status/1850000000000000010",
-          "text": "Golden hour from the ridge after a 5 a.m. start.",
-          "createdAt": "2026-11-18T16:41:00.000Z",
-          "reply": false,
-          "metrics": {
-            "impressions": 31800,
-            "engagements": 1420,
-            "likes": 2410,
-            "replies": 38,
-            "reposts": 121,
-            "bookmarks": 87,
-            "profileVisits": 210,
-            "linkClicks": 0,
-            "follows": 64
-          }
-        },
-        {
-          "id": "1850000000000000014",
-          "url": "https://x.com/maraquinn/status/1850000000000000014",
-          "text": "Packing list for a two-day hut trip, thread below.",
-          "createdAt": "2026-11-18T15:12:00.000Z",
-          "reply": false,
-          "metrics": {
-            "impressions": 9100,
-            "engagements": 520,
-            "likes": 388,
-            "replies": 12,
-            "reposts": 40,
-            "bookmarks": 21,
-            "profileVisits": 66,
-            "linkClicks": 31,
-            "follows": 12
-          }
-        }
-      ]
-    }
-  }
+	"$schema": "../plugin.schema.json",
+	"name": "x.analytics",
+	"version": 1,
+	"title": "Your X account analytics for a period, with your top posts by impressions",
+	"description": "Reads the owner's X analytics (needs X Premium: X shows analytics to Premium accounts only) from X's own account_analytics responses, for 7 days, 2 or 4 weeks, 3 months or a year: totals (impressions, likes, replies, reposts, quotes, bookmarks, follows and unfollows, posts and replies written; engagements, profile visits and link clicks summed over the period's posts), the same totals for the period before, followers (verified, active in the last 24 h), the engagement rate and the period's posts ranked by impressions with their own metrics. X's numbers update with a delay of a few hours. Read only. Needs the owner logged in to x.com (otherwise it fails saying so).",
+	"category": "social",
+	"tags": ["x", "twitter", "analytics", "metrics", "growth"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#0f1419",
+	"hosts": ["x.com", "twimg.com"],
+	"prompts": [
+		"How did my X account do this week compared with last week?",
+		"Which of my X posts had the most impressions this month?"
+	],
+	"inputSchema": {
+		"type": "object",
+		"properties": {
+			"period": {
+				"type": "string",
+				"enum": ["7d", "2w", "4w", "3m", "1y"],
+				"default": "7d"
+			},
+			"top": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 50,
+				"default": 10,
+				"description": "Posts to return, by impressions"
+			}
+		},
+		"additionalProperties": false
+	},
+	"outputSchema": {
+		"type": "object",
+		"properties": {
+			"period": {
+				"type": "string"
+			},
+			"from": {
+				"type": ["string", "null"]
+			},
+			"to": {
+				"type": ["string", "null"]
+			},
+			"account": {
+				"type": "object",
+				"properties": {
+					"handle": {
+						"type": ["string", "null"]
+					},
+					"followers": {
+						"type": ["number", "null"]
+					},
+					"verifiedFollowers": {
+						"type": ["number", "null"]
+					},
+					"activeFollowers24h": {
+						"type": ["number", "null"]
+					}
+				}
+			},
+			"totals": {
+				"type": "object",
+				"properties": {
+					"impressions": {
+						"type": "integer"
+					},
+					"likes": {
+						"type": "integer"
+					},
+					"replies": {
+						"type": "integer"
+					},
+					"reposts": {
+						"type": "integer"
+					},
+					"quotes": {
+						"type": "integer"
+					},
+					"bookmarks": {
+						"type": "integer"
+					},
+					"follows": {
+						"type": "integer"
+					},
+					"unfollows": {
+						"type": "integer"
+					},
+					"postsCreated": {
+						"type": "integer"
+					},
+					"repliesCreated": {
+						"type": "integer"
+					},
+					"engagements": {
+						"type": "integer"
+					},
+					"profileVisits": {
+						"type": "integer"
+					},
+					"linkClicks": {
+						"type": "integer"
+					}
+				}
+			},
+			"previous": {
+				"type": "object",
+				"properties": {
+					"impressions": {
+						"type": "integer"
+					},
+					"likes": {
+						"type": "integer"
+					},
+					"replies": {
+						"type": "integer"
+					},
+					"reposts": {
+						"type": "integer"
+					},
+					"quotes": {
+						"type": "integer"
+					},
+					"bookmarks": {
+						"type": "integer"
+					},
+					"follows": {
+						"type": "integer"
+					},
+					"unfollows": {
+						"type": "integer"
+					},
+					"postsCreated": {
+						"type": "integer"
+					},
+					"repliesCreated": {
+						"type": "integer"
+					}
+				}
+			},
+			"engagementRate": {
+				"type": ["number", "null"],
+				"description": "Engagements per 100 impressions"
+			},
+			"postsInPeriod": {
+				"type": "integer"
+			},
+			"topPosts": {
+				"type": "array",
+				"items": {
+					"$ref": "#/$defs/apost"
+				}
+			}
+		},
+		"required": ["period", "account", "totals", "previous", "postsInPeriod", "topPosts"],
+		"$defs": {
+			"apost": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": ["string", "null"]
+					},
+					"reply": {
+						"type": "boolean"
+					},
+					"metrics": {
+						"type": "object",
+						"properties": {
+							"impressions": {
+								"type": "integer"
+							},
+							"engagements": {
+								"type": "integer"
+							},
+							"likes": {
+								"type": "integer"
+							},
+							"replies": {
+								"type": "integer"
+							},
+							"reposts": {
+								"type": "integer"
+							},
+							"bookmarks": {
+								"type": "integer"
+							},
+							"profileVisits": {
+								"type": "integer"
+							},
+							"linkClicks": {
+								"type": "integer"
+							},
+							"follows": {
+								"type": "integer"
+							}
+						}
+					}
+				},
+				"required": ["id", "url", "text", "metrics"]
+			}
+		}
+	},
+	"view": {
+		"type": "Stack",
+		"children": [
+			{
+				"type": "Card",
+				"children": [
+					{
+						"type": "Header",
+						"title": "X analytics",
+						"subtitle": "@{$.account.handle} · {$.period}"
+					},
+					{
+						"type": "Stats",
+						"items": [
+							{
+								"icon": "eye",
+								"label": "Impressions",
+								"value": "$.totals.impressions"
+							},
+							{
+								"icon": "heart",
+								"label": "Likes",
+								"value": "$.totals.likes"
+							},
+							{
+								"icon": "message",
+								"label": "Replies",
+								"value": "$.totals.replies"
+							},
+							{
+								"icon": "repeat",
+								"label": "Reposts",
+								"value": "$.totals.reposts"
+							},
+							{
+								"icon": "user",
+								"label": "Follows",
+								"value": "$.totals.follows"
+							},
+							{
+								"icon": "trend",
+								"label": "Engagement %",
+								"value": "$.engagementRate"
+							}
+						]
+					},
+					{
+						"type": "Fields",
+						"items": [
+							{
+								"label": "Previous impressions",
+								"value": "$.previous.impressions"
+							},
+							{
+								"label": "Previous likes",
+								"value": "$.previous.likes"
+							},
+							{
+								"label": "Previous follows",
+								"value": "$.previous.follows"
+							},
+							{
+								"label": "Followers",
+								"value": "$.account.followers"
+							},
+							{
+								"label": "Posts in period",
+								"value": "$.postsInPeriod"
+							}
+						]
+					}
+				]
+			},
+			{
+				"type": "Table",
+				"rows": "$.topPosts",
+				"columns": [
+					{
+						"label": "Post",
+						"value": "$.text"
+					},
+					{
+						"label": "Impressions",
+						"value": "$.metrics.impressions"
+					},
+					{
+						"label": "Engagements",
+						"value": "$.metrics.engagements"
+					},
+					{
+						"label": "Likes",
+						"value": "$.metrics.likes"
+					},
+					{
+						"label": "Link",
+						"value": "$.url"
+					}
+				]
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"period": "7d",
+			"top": 2
+		},
+		"output": {
+			"period": "7d",
+			"from": "2026-11-12T00:00:00.000Z",
+			"to": "2026-11-19T00:00:00.000Z",
+			"account": {
+				"handle": "maraquinn",
+				"followers": 5120,
+				"verifiedFollowers": 830,
+				"activeFollowers24h": 2900
+			},
+			"totals": {
+				"impressions": 48200,
+				"likes": 1310,
+				"replies": 204,
+				"reposts": 88,
+				"quotes": 12,
+				"bookmarks": 61,
+				"follows": 140,
+				"unfollows": 9,
+				"postsCreated": 6,
+				"repliesCreated": 31,
+				"engagements": 2410,
+				"profileVisits": 390,
+				"linkClicks": 75
+			},
+			"previous": {
+				"impressions": 31000,
+				"likes": 900,
+				"replies": 150,
+				"reposts": 52,
+				"quotes": 7,
+				"bookmarks": 40,
+				"follows": 95,
+				"unfollows": 11,
+				"postsCreated": 5,
+				"repliesCreated": 22
+			},
+			"engagementRate": 5,
+			"postsInPeriod": 37,
+			"topPosts": [
+				{
+					"id": "1850000000000000010",
+					"url": "https://x.com/maraquinn/status/1850000000000000010",
+					"text": "Golden hour from the ridge after a 5 a.m. start.",
+					"createdAt": "2026-11-18T16:41:00.000Z",
+					"reply": false,
+					"metrics": {
+						"impressions": 31800,
+						"engagements": 1420,
+						"likes": 2410,
+						"replies": 38,
+						"reposts": 121,
+						"bookmarks": 87,
+						"profileVisits": 210,
+						"linkClicks": 0,
+						"follows": 64
+					}
+				},
+				{
+					"id": "1850000000000000014",
+					"url": "https://x.com/maraquinn/status/1850000000000000014",
+					"text": "Packing list for a two-day hut trip, thread below.",
+					"createdAt": "2026-11-18T15:12:00.000Z",
+					"reply": false,
+					"metrics": {
+						"impressions": 9100,
+						"engagements": 520,
+						"likes": 388,
+						"replies": 12,
+						"reposts": 40,
+						"bookmarks": 21,
+						"profileVisits": 66,
+						"linkClicks": 31,
+						"follows": 12
+					}
+				}
+			]
+		}
+	}
 }

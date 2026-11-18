@@ -1,9 +1,9 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "x.delete",
-	"version": 1,
-	"title": "Delete one of your own X posts or replies",
-	"description": "ACTS, irreversibly: deletes one post or reply of the owner on X with X's own menu (Delete, then confirm) and waits for X to confirm. Refuses posts by other accounts. Use it only after the owner said yes to deleting that post. dryRun: true checks that the post exists and is the owner's, and returns it, clicking nothing. Needs the owner logged in to x.com (otherwise it fails saying so).",
+	"version": 2,
+	"title": "Delete one of your own X posts, or cancel a scheduled one",
+	"description": "ACTS, irreversibly: deletes one post or reply of the owner on X with X's own menu (Delete, then confirm) and waits for X to confirm, or, with scheduled (an id from x.scheduled or x.post), cancels that scheduled post in X's Scheduled list and checks it is gone. Refuses posts by other accounts. Use it only after the owner said yes to deleting that post. dryRun: true checks that the post exists and is the owner's, and returns it, clicking nothing. Needs the owner logged in to x.com (otherwise it fails saying so).",
 	"category": "social",
 	"tags": ["x", "twitter", "delete"],
 	"author": {
@@ -12,7 +12,11 @@
 	},
 	"accent": "#0f1419",
 	"hosts": ["x.com", "twimg.com"],
-	"prompts": ["Delete my last reply on X", "Remove this post of mine from X"],
+	"prompts": [
+		"Delete my last reply on X",
+		"Remove this post of mine from X",
+		"Cancel my scheduled X post for tomorrow"
+	],
 	"inputSchema": {
 		"type": "object",
 		"properties": {
@@ -20,14 +24,18 @@
 				"type": "string",
 				"minLength": 1,
 				"maxLength": 300,
-				"description": "Post link (https://x.com/name/status/123…) or id"
+				"description": "A published post: link (https://x.com/name/status/123…) or id"
+			},
+			"scheduled": {
+				"type": "string",
+				"maxLength": 30,
+				"description": "Instead of url: the id of a scheduled post to cancel (x.scheduled lists them)"
 			},
 			"dryRun": {
 				"type": "boolean",
 				"default": false
 			}
 		},
-		"required": ["url"],
 		"additionalProperties": false
 	},
 	"outputSchema": {
@@ -46,13 +54,17 @@
 						"type": "string"
 					},
 					"url": {
-						"type": "string"
+						"type": ["string", "null"]
 					},
 					"text": {
 						"type": "string"
 					},
 					"createdAt": {
 						"type": ["string", "null"]
+					},
+					"scheduledAt": {
+						"type": ["string", "null"],
+						"description": "For a scheduled post: when X would have sent it"
 					}
 				},
 				"required": ["id", "url", "text"]
@@ -99,7 +111,8 @@
 				"id": "1850000000000000015",
 				"url": "https://x.com/maraquinn/status/1850000000000000015",
 				"text": "Testing a new camera strap, ignore me.",
-				"createdAt": "2026-11-18T15:12:00.000Z"
+				"createdAt": "2026-11-18T15:12:00.000Z",
+				"scheduledAt": null
 			}
 		}
 	}

@@ -1,0 +1,148 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "x.scheduled",
+	"version": 1,
+	"title": "Your scheduled X posts, not sent yet",
+	"description": "Lists the posts the owner scheduled on X (with x.post schedule or on x.com) from X's own FetchScheduledTweets response, soonest first: scheduled id, when X will send it (UTC), the text, the post it replies to or quotes, how many media and the following posts of a scheduled thread. Read only: cancel one with x.delete and its scheduled id. Needs the owner logged in to x.com (otherwise it fails saying so).",
+	"category": "social",
+	"tags": ["x", "twitter", "scheduled", "queue"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#0f1419",
+	"hosts": ["x.com", "twimg.com"],
+	"prompts": ["What do I have scheduled on X?", "Is my post for tomorrow morning still scheduled?"],
+	"inputSchema": {
+		"type": "object",
+		"properties": {},
+		"additionalProperties": false
+	},
+	"outputSchema": {
+		"type": "object",
+		"properties": {
+			"returned": {
+				"type": "integer"
+			},
+			"scheduled": {
+				"type": "array",
+				"items": {
+					"$ref": "#/$defs/scheduled"
+				}
+			}
+		},
+		"required": ["returned", "scheduled"],
+		"$defs": {
+			"scheduled": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"sendAt": {
+						"type": ["string", "null"]
+					},
+					"state": {
+						"type": ["string", "null"]
+					},
+					"text": {
+						"type": "string"
+					},
+					"replyTo": {
+						"type": ["string", "null"]
+					},
+					"quote": {
+						"type": ["string", "null"]
+					},
+					"media": {
+						"type": "integer"
+					},
+					"thread": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"required": ["id", "sendAt", "text"]
+			}
+		}
+	},
+	"view": {
+		"type": "List",
+		"items": "$.scheduled",
+		"empty": "Nothing scheduled",
+		"item": {
+			"type": "Card",
+			"children": [
+				{
+					"type": "Header",
+					"title": "Scheduled post",
+					"subtitle": "$.state",
+					"time": "$.sendAt",
+					"link": "$.replyTo"
+				},
+				{
+					"type": "Text",
+					"value": "$.text"
+				},
+				{
+					"type": "List",
+					"items": "$.thread",
+					"item": {
+						"type": "Text",
+						"value": "$",
+						"tone": "muted"
+					}
+				},
+				{
+					"type": "Fields",
+					"items": [
+						{
+							"label": "Sends at",
+							"value": "$.sendAt"
+						},
+						{
+							"label": "Reply to",
+							"value": "$.replyTo"
+						},
+						{
+							"label": "Media",
+							"value": "$.media"
+						}
+					]
+				}
+			]
+		}
+	},
+	"example": {
+		"output": {
+			"returned": 2,
+			"scheduled": [
+				{
+					"id": "1850000000000000700",
+					"sendAt": "2026-11-20T08:30:00.000Z",
+					"state": "Scheduled",
+					"text": "Packing list for a two-day hut trip, thread below.",
+					"replyTo": null,
+					"quote": null,
+					"media": 1,
+					"thread": [
+						"1. Sleeping bag liner, the huts give blankets.",
+						"2. Headlamp and spare batteries."
+					]
+				},
+				{
+					"id": "1850000000000000701",
+					"sendAt": "2026-11-21T17:00:00.000Z",
+					"state": "Scheduled",
+					"text": "@devonbuilds Congrats on shipping, see you at the meetup!",
+					"replyTo": "https://x.com/devonbuilds/status/1850000000000000023",
+					"quote": null,
+					"media": 0,
+					"thread": []
+				}
+			]
+		}
+	}
+}

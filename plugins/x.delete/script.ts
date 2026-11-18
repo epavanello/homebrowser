@@ -1,12 +1,24 @@
 /**
  * x.delete: ACTS, irreversibly. Deletes one of the owner's own X posts (or replies) with X's own
- * menu. Refuses posts by other accounts. dryRun checks the post and clicks nothing.
+ * menu, or cancels one of their scheduled posts. Refuses posts by other accounts. dryRun checks
+ * the post and clicks nothing.
  */
-type Input = { url: string; dryRun?: boolean };
+type Input = { url?: string; scheduled?: string; dryRun?: boolean };
 
 export default async function run(page: Page, input: Input) {
 	const raw = String(input.url ?? '').trim();
-	const id = raw.match(/status(?:es)?\/(\d{5,25})/)?.[1] ?? (/^\d{5,25}$/.test(raw) ? raw : null);
+	const sched = String(input.scheduled ?? '').trim();
+	if (!raw === !sched)
+		throw new Error(
+			'Nothing was deleted. Give url (a published post) or scheduled (a scheduled post id), one of them.'
+		);
+	if (sched && !/^\d{5,25}$/.test(sched))
+		throw new Error(
+			`Nothing was deleted. scheduled: "${sched}" is not a scheduled post id (x.scheduled lists them).`
+		);
+	const id = sched
+		? sched
+		: (raw.match(/status(?:es)?\/(\d{5,25})/)?.[1] ?? (/^\d{5,25}$/.test(raw) ? raw : null));
 	if (!id)
 		throw new Error(
 			`Nothing was deleted. "${raw}" is not an X post: give https://x.com/name/status/123… or its id.`
@@ -187,6 +199,58 @@ export default async function run(page: Page, input: Input) {
 	};
 	// --- end of shared helpers ---
 
+	if (sched) {
+		const fetchList = async () => {
+			const r = await page.waitForResponse(gql('FetchScheduledTweets'), { timeout: 20000 });
+			return ((await r.json())?.data?.viewer?.scheduled_tweet_list ?? []) as any[];
+		};
+		await page.goto('https://x.com/compose/post/unsent/scheduled');
+		if (loggedOut()) throw new Error('Nothing was deleted. ' + NOT_LOGGED_IN);
+		const list = await fetchList().catch(() => {
+			throw new Error(
+				'Nothing was deleted. X sent no scheduled posts list: is the owner logged in?'
+			);
+		});
+		const item = list.find((x) => String(x.rest_id) === sched);
+		if (!item)
+			throw new Error(
+				`Nothing was deleted. No scheduled post ${sched} (already sent or cancelled?).`
+			);
+		const text = decode(String(item.tweet_create_request?.status ?? ''));
+		const summary = {
+			id: sched,
+			url: null,
+			text: text.slice(0, 280),
+			createdAt: null,
+			scheduledAt: new Date(Number(item.scheduling_info?.execute_at)).toISOString()
+		};
+		if (input.dryRun) return { deleted: false, dryRun: true, post: summary };
+		if (
+			list.filter((x) => decode(String(x.tweet_create_request?.status ?? '')) === text).length > 1
+		)
+			throw new Error(
+				'Nothing was deleted. Two scheduled posts have the same text: cancel it on x.com.'
+			);
+		await page.getByRole('button', { name: 'Edit' }).first().click();
+		const box = page.getByRole('checkbox', { name: text.split('\n')[0]!.trim().slice(0, 100) });
+		await box.first().waitFor({ timeout: 10000 });
+		if ((await box.count()) !== 1) {
+			await page.keyboard.press('Escape');
+			throw new Error("Nothing was deleted. Could not single out the scheduled post in X's list.");
+		}
+		await box.first().click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+		await page.locator('[data-testid="confirmationSheetConfirm"]').first().click();
+		await page.waitForTimeout(2000);
+		await page.goto('https://x.com/compose/post/unsent/scheduled');
+		const after = await fetchList().catch(() => null);
+		if (!after || after.some((x) => String(x.rest_id) === sched))
+			throw new Error(
+				'X did not confirm the cancellation: check https://x.com/compose/post/unsent/scheduled.'
+			);
+		return { deleted: true, dryRun: false, post: summary };
+	}
+
 	await page.goto(`https://x.com/i/status/${id}`);
 	let post: any = null;
 	try {
@@ -208,7 +272,13 @@ export default async function run(page: Page, input: Input) {
 		throw new Error(
 			`Nothing was deleted. The post is by @${post.author.handle}, not the owner (@${me}).`
 		);
-	const summary = { id, url: post.url, text: post.text.slice(0, 280), createdAt: post.createdAt };
+	const summary = {
+		id,
+		url: post.url,
+		text: post.text.slice(0, 280),
+		createdAt: post.createdAt,
+		scheduledAt: null
+	};
 	if (input.dryRun) return { deleted: false, dryRun: true, post: summary };
 
 	const article = page

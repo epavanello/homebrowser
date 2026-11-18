@@ -4,7 +4,7 @@
 	"version": 2,
 	"draft": true,
 	"title": "Publish on X: a post, a thread, with images or video, a reply, a quote or into a Community",
-	"description": "ACTS: publishes on x.com with the owner's account, through X's own composer (needs the owner logged in). One post or a thread (posts[], typed into one composer and published with one click), each with up to 4 images or one video/GIF given as public https URLs (the browser downloads them). Optional: replyTo (a post link: the thread goes under it), quote (a post link: the first post quotes it), community (an X Community link the owner has joined), replySettings (who can reply to a new post). Checked before anything is typed, with a message naming what is wrong: length as X counts it (280, URLs 23, emoji and CJK 2; 25,000 with longPosts for Premium), media mix, combinations X refuses. split: true cuts an over-long text into a thread at paragraph, sentence or word boundaries (numbering adds 1/3). schedule: a date and time sets X's own Schedule dialog and the click schedules instead of posting (it returns the scheduled ids; they are listed at x.com/compose/post/unsent/scheduled). dryRun: true fills everything and stops before Post. Returns the new posts' ids and links. X itself may still refuse (duplicate text, rate limits): the error says how many posts went out.",
+	"description": "ACTS: publishes on x.com with the owner's account, through X's own composer (needs the owner logged in). One post or a thread (posts[], typed into one composer and published with one click), each with up to 4 images or one video/GIF given as public https URLs (the browser downloads them). Optional: replyTo (a post link: the thread goes under it), quote (a post link: the first post quotes it), community (an X Community link the owner has joined), replySettings (who can reply to a new post). Checked before anything is typed, with a message naming what is wrong: length as X counts it (280, URLs 23, emoji and CJK 2; 25,000 with longPosts for Premium), media mix, combinations X refuses. split: true cuts an over-long text into a thread at paragraph, sentence or word boundaries (numbering adds 1/3). schedule: a date and time sets X's own Schedule dialog and the click schedules instead of posting (it returns X's scheduled id: x.scheduled lists scheduled posts, x.delete with scheduled cancels one). dryRun: true fills everything and stops before Post. Returns the new posts' ids and links. X itself may still refuse (duplicate text, rate limits): the error says how many posts went out.",
 	"category": "social",
 	"tags": ["x", "twitter", "post", "thread", "publish"],
 	"author": {
@@ -122,6 +122,10 @@
 			"scheduledFor": {
 				"type": ["string", "null"],
 				"description": "When X will send it, in the browser's time zone (YYYY-MM-DDTHH:MM)"
+			},
+			"scheduledAt": {
+				"type": ["string", "null"],
+				"description": "The same moment in UTC (ISO), as X stored it"
 			},
 			"url": {
 				"type": ["string", "null"],

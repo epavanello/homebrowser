@@ -185,6 +185,14 @@ describe('x.react, x.follow, x.delete', () => {
 		await accepts('x.follow', { handle: 'https://x.com/someone', action: 'unfollow' });
 		await refuses('x.delete', { url: 'https://x.com/someone' }, /not an X post/);
 		await accepts('x.delete', { url: '1850000000000000010', dryRun: true });
+		await refuses('x.delete', {}, /one of them/);
+		await refuses(
+			'x.delete',
+			{ url: '1850000000000000010', scheduled: '1850000000000000011' },
+			/one of them/
+		);
+		await refuses('x.delete', { scheduled: 'tomorrow' }, /not a scheduled post id/);
+		await accepts('x.delete', { scheduled: '1850000000000000011' });
 	});
 });
 

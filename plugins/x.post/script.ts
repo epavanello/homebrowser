@@ -347,6 +347,7 @@ export default async function run(page: Page, input: Input) {
 
 	// ── Schedule: X's own dialog (Month, Day, Year, Hour, Minute in the browser's zone) ──
 	let scheduledFor: string | null = null;
+	let scheduledAt: number | null = null;
 	if (when) {
 		const option = page.locator(`${D}[data-testid="scheduleOption"]`);
 		if (!(await option.count()))
@@ -385,20 +386,20 @@ export default async function run(page: Page, input: Input) {
 			Number(await selected(4))
 		];
 		let fields = when.fields;
-		if (when.offset !== null) {
-			// X proposes "now + 1 hour" in the browser's zone: that gives the zone's offset
-			const shown = Date.UTC(
-				browserNow[0]!,
-				browserNow[1]! - 1,
-				browserNow[2]!,
-				browserNow[3]!,
-				browserNow[4]!
+		// X proposes "now + 1 hour" in the browser's zone: that gives the zone's offset
+		const shown = Date.UTC(
+			browserNow[0]!,
+			browserNow[1]! - 1,
+			browserNow[2]!,
+			browserNow[3]!,
+			browserNow[4]!
+		);
+		if (isNaN(shown) || browserNow[1]! < 1)
+			throw new Error(
+				'Nothing was posted. Could not read the date X proposes in its Schedule dialog.'
 			);
-			if (isNaN(shown) || browserNow[1]! < 1)
-				throw new Error(
-					"Nothing was posted. Could not read the browser's time zone from X's Schedule dialog: give schedule without a zone, in the browser's local time."
-				);
-			const browserOffset = Math.round((shown - (Date.now() + 3600e3)) / (15 * 60000)) * 15;
+		const browserOffset = Math.round((shown - (Date.now() + 3600e3)) / (15 * 60000)) * 15;
+		if (when.offset !== null) {
 			const at =
 				Date.UTC(fields[0]!, fields[1]! - 1, fields[2]!, fields[3]!, fields[4]!) -
 				when.offset * 60000;
@@ -411,6 +412,9 @@ export default async function run(page: Page, input: Input) {
 				local.getUTCMinutes()
 			];
 		}
+		scheduledAt =
+			Date.UTC(fields[0]!, fields[1]! - 1, fields[2]!, fields[3]!, fields[4]!) -
+			browserOffset * 60000;
 		const two = (n: number) => String(n).padStart(2, '0');
 		const pick = async (i: number, values: string[]) => {
 			for (const v of values) {
@@ -448,6 +452,7 @@ export default async function run(page: Page, input: Input) {
 		return {
 			status: 'dry_run',
 			scheduledFor,
+			scheduledAt: scheduledAt === null ? null : new Date(scheduledAt).toISOString(),
 			url: null,
 			posts: posts.map((p) => ({ id: null, url: null, text: p.text, media: p.media.length })),
 			replyTo: replyId,
@@ -457,46 +462,46 @@ export default async function run(page: Page, input: Input) {
 		};
 	}
 
-	// ── Scheduled: one click, X stores the post(s) to send at that time ─────────────────
+	// ── Scheduled: one click, X stores the post (or thread) to send at that time ────────
 	if (when) {
-		const isScheduled = (r: { url(): string }) =>
-			/\/graphql\/[^/]+\/\w*Schedul\w*$/.test(r.url().split('?')[0]!);
 		await postButton.click();
-		const ids: string[] = [];
-		const findId = (o: any, depth = 0): string | null => {
-			if (!o || typeof o !== 'object' || depth > 6) return null;
-			if (typeof o.rest_id === 'string') return o.rest_id;
-			for (const k of Object.keys(o)) {
-				const found = findId(o[k], depth + 1);
-				if (found) return found;
-			}
-			return null;
-		};
-		let error: string | null = null;
-		for (let i = 0; i < posts.length; i++) {
-			const r = await page
-				.waitForResponse(isScheduled, { timeout: i === 0 ? 60000 : 5000 })
-				.catch(() => null);
-			if (!r) break;
-			const data = await r.json().catch(() => null);
-			const id = findId(data?.data);
-			if (id) ids.push(id);
-			else error = data?.errors?.[0]?.message ?? 'no id in the answer';
-		}
-		if (!ids.length)
-			throw new Error(
-				`X did not confirm the schedule${error ? `: ${error}` : ''}. Check x.com/compose/post/unsent/scheduled before retrying.`
+		await page
+			.waitForResponse(
+				(r) => /\/graphql\/[^/]+\/Create\w*Schedul\w*$/.test(r.url().split('?')[0]!),
+				{
+					timeout: 60000
+				}
+			)
+			.catch(() => null);
+		// Confirm from X's own list of scheduled posts: same text, closest time
+		await page.goto('https://x.com/compose/post/unsent/scheduled');
+		let list: any[] = [];
+		try {
+			const r = await page.waitForResponse(
+				(r) => r.url().split('?')[0]!.endsWith('/FetchScheduledTweets'),
+				{ timeout: 20000 }
 			);
-		if (ids.length < posts.length)
-			notes.push(
-				`X confirmed ${ids.length} scheduled item(s) for ${posts.length} posts: check x.com/compose/post/unsent/scheduled.`
+			list = (await r.json())?.data?.viewer?.scheduled_tweet_list ?? [];
+		} catch {}
+		const first = posts[0]!.text.trim();
+		const match = list
+			.filter((x) => String(x.tweet_create_request?.status ?? '').trim() === first)
+			.sort(
+				(x, y) =>
+					Math.abs(Number(x.scheduling_info?.execute_at) - scheduledAt!) -
+					Math.abs(Number(y.scheduling_info?.execute_at) - scheduledAt!)
+			)[0];
+		if (!match)
+			throw new Error(
+				'X did not list the scheduled post. Check https://x.com/compose/post/unsent/scheduled before retrying.'
 			);
 		return {
 			status: 'scheduled',
 			scheduledFor,
+			scheduledAt: new Date(Number(match.scheduling_info?.execute_at)).toISOString(),
 			url: null,
 			posts: posts.map((p, i) => ({
-				id: ids[i] ?? null,
+				id: i === 0 ? String(match.rest_id) : null,
 				url: null,
 				text: p.text,
 				media: p.media.length
@@ -506,7 +511,7 @@ export default async function run(page: Page, input: Input) {
 			community: communityName,
 			notes: [
 				...notes,
-				'Scheduled posts are listed at https://x.com/compose/post/unsent/scheduled.'
+				`Scheduled id ${match.rest_id}: x.scheduled lists it, x.delete with scheduled cancels it.`
 			]
 		};
 	}
@@ -551,6 +556,7 @@ export default async function run(page: Page, input: Input) {
 	return {
 		status: 'posted',
 		scheduledFor: null,
+		scheduledAt: null,
 		url: created[0]!.url,
 		posts: created,
 		replyTo: replyId,

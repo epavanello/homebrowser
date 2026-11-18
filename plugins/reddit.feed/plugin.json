@@ -1,0 +1,447 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "reddit.feed",
+	"version": 1,
+	"title": "Reddit posts: your home feed or a subreddit, by best, hot, new, top or rising",
+	"description": "Lists Reddit posts through Reddit's own JSON listings (read only, the owner's login is used: the home feed is theirs). Each post comes with its subreddit, author, title, kind (text, link, image, gallery, video, poll, crosspost), tags (flair, NSFW, Spoiler, Pinned, OC, Locked), text (light Markdown cleanup, cut at 600 characters: textTruncated says so), media previews, external link, score, upvote percent and comment count.",
+	"category": "social",
+	"tags": [
+		"reddit",
+		"feed",
+		"subreddit",
+		"news"
+	],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#ff4500",
+	"hosts": [
+		"reddit.com",
+		"redd.it",
+		"redditmedia.com"
+	],
+	"prompts": [
+		"What's hot on my Reddit home feed right now?",
+		"Top posts of the week in r/homelab, with links",
+		"Anything new in r/espresso about light roasts?"
+	],
+	"inputSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"count": {
+				"default": 15,
+				"maximum": 100,
+				"minimum": 1,
+				"type": "integer"
+			},
+			"sort": {
+				"description": "Default: best on the home feed, hot on a subreddit",
+				"enum": [
+					"best",
+					"hot",
+					"new",
+					"top",
+					"rising"
+				],
+				"type": "string"
+			},
+			"subreddit": {
+				"description": "e.g. \"programming\" or \"r/programming\" (several: \"a+b\"); omitted: your home feed",
+				"type": "string"
+			},
+			"time": {
+				"default": "day",
+				"description": "Period for sort=top",
+				"enum": [
+					"hour",
+					"day",
+					"week",
+					"month",
+					"year",
+					"all"
+				],
+				"type": "string"
+			}
+		},
+		"type": "object"
+	},
+	"outputSchema": {
+		"$defs": {
+			"media": {
+				"properties": {
+					"link": {
+						"description": "What a click opens: the post (videos play there), the full image or the external page",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"preview": {
+						"description": "Preview image (preview.redd.it, about 640 px wide)",
+						"type": "string"
+					},
+					"video": {
+						"description": "A video or GIF: preview is its poster",
+						"type": "boolean"
+					}
+				},
+				"type": "object"
+			},
+			"post": {
+				"properties": {
+					"author": {
+						"description": "u/name or [deleted]",
+						"type": "string"
+					},
+					"authorUrl": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"comments": {
+						"type": "number"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"crosspost": {
+						"anyOf": [
+							{
+								"$ref": "#/$defs/post"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The original post of a crosspost"
+					},
+					"domain": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"id": {
+						"type": "string"
+					},
+					"kind": {
+						"enum": [
+							"text",
+							"link",
+							"image",
+							"gallery",
+							"video",
+							"poll",
+							"crosspost"
+						],
+						"type": "string"
+					},
+					"link": {
+						"description": "External URL of a link post",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"media": {
+						"items": {
+							"$ref": "#/$defs/media"
+						},
+						"type": "array"
+					},
+					"score": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"subreddit": {
+						"description": "r/name",
+						"type": "string"
+					},
+					"subredditIcon": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"subredditUrl": {
+						"type": "string"
+					},
+					"tags": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"text": {
+						"type": "string"
+					},
+					"textTruncated": {
+						"type": "boolean"
+					},
+					"title": {
+						"type": "string"
+					},
+					"upvotePercent": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"url": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"url",
+					"subreddit",
+					"title",
+					"kind",
+					"createdAt"
+				],
+				"type": "object"
+			}
+		},
+		"properties": {
+			"feed": {
+				"description": "home, or r/name",
+				"type": "string"
+			},
+			"posts": {
+				"items": {
+					"$ref": "#/$defs/post"
+				},
+				"type": "array"
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"sort": {
+				"type": "string"
+			},
+			"time": {
+				"type": "string"
+			}
+		},
+		"required": [
+			"feed",
+			"sort",
+			"returned",
+			"posts"
+		],
+		"type": "object"
+	},
+	"view": {
+		"type": "List",
+		"empty": "No posts",
+		"item": {
+			"type": "Card",
+			"children": [
+				{
+					"type": "Header",
+					"image": "$.subredditIcon",
+					"link": "$.url",
+					"profile": "$.subredditUrl",
+					"subtitle": "Posted by {$.author}",
+					"time": "$.createdAt",
+					"title": "$.subreddit"
+				},
+				{
+					"type": "Text",
+					"tone": "strong",
+					"value": "$.title"
+				},
+				{
+					"type": "Stack",
+					"children": [
+						{
+							"type": "Badge",
+							"value": "$.tags[*]"
+						}
+					],
+					"direction": "row"
+				},
+				{
+					"type": "Text",
+					"value": "$.text"
+				},
+				{
+					"type": "Images",
+					"items": "$.media",
+					"link": "$.link",
+					"size": "md",
+					"src": "$.preview",
+					"video": "$.video"
+				},
+				{
+					"type": "Link",
+					"href": "$.link",
+					"label": "{$.domain}"
+				},
+				{
+					"type": "With",
+					"child": {
+						"type": "Card",
+						"children": [
+							{
+								"type": "Header",
+								"image": "$.subredditIcon",
+								"link": "$.url",
+								"profile": "$.subredditUrl",
+								"subtitle": "Posted by {$.author}",
+								"time": "$.createdAt",
+								"title": "$.subreddit"
+							},
+							{
+								"type": "Text",
+								"tone": "strong",
+								"value": "$.title"
+							},
+							{
+								"type": "Text",
+								"value": "$.text"
+							},
+							{
+								"type": "Images",
+								"items": "$.media",
+								"link": "$.link",
+								"size": "sm",
+								"src": "$.preview",
+								"video": "$.video"
+							}
+						],
+						"variant": "inset"
+					},
+					"value": "$.crosspost"
+				},
+				{
+					"type": "Stats",
+					"items": [
+						{
+							"icon": "trend",
+							"label": "Score",
+							"value": "$.score"
+						},
+						{
+							"icon": "heart",
+							"label": "Upvoted",
+							"value": "{$.upvotePercent}%"
+						},
+						{
+							"icon": "message",
+							"label": "Comments",
+							"value": "$.comments"
+						}
+					]
+				}
+			]
+		},
+		"items": "$.posts"
+	},
+	"example": {
+		"input": {
+			"count": 3
+		},
+		"output": {
+			"feed": "home",
+			"sort": "best",
+			"returned": 3,
+			"posts": [
+				{
+					"id": "1k9x2a",
+					"url": "https://www.reddit.com/r/homelab/comments/1k9x2a/",
+					"subreddit": "r/homelab",
+					"subredditUrl": "https://www.reddit.com/r/homelab/",
+					"subredditIcon": "media/icon-homelab.svg",
+					"author": "u/quiet_fan_club",
+					"authorUrl": "https://www.reddit.com/user/quiet_fan_club/",
+					"title": "Finally finished my silent 10\" rack: 18 W idle, 42 °C under load",
+					"kind": "image",
+					"tags": [
+						"Build",
+						"OC"
+					],
+					"text": "Three mini PCs, a 2.5 GbE switch and a UPS, all passively cooled. Parts list and the 3D-printed brackets in the comments.",
+					"textTruncated": false,
+					"link": null,
+					"domain": null,
+					"media": [
+						{
+							"preview": "media/photo-rack.svg",
+							"video": false,
+							"link": "https://www.reddit.com/r/homelab/comments/1k9x2a/"
+						}
+					],
+					"score": 4821,
+					"upvotePercent": 98,
+					"comments": 312,
+					"createdAt": "2026-11-18T14:20:00.000Z",
+					"crosspost": null
+				},
+				{
+					"id": "1k9w7c",
+					"url": "https://www.reddit.com/r/espresso/comments/1k9w7c/",
+					"subreddit": "r/espresso",
+					"subredditUrl": "https://www.reddit.com/r/espresso/",
+					"subredditIcon": "media/icon-espresso.svg",
+					"author": "u/crema_or_bust",
+					"authorUrl": "https://www.reddit.com/user/crema_or_bust/",
+					"title": "Dialed in a light roast on a hand grinder: 18 g in, 40 g out, 29 s",
+					"kind": "gallery",
+					"tags": [
+						"Dialing in"
+					],
+					"text": "Took a week of small steps. What finally worked:\n• grind two clicks finer than for medium roasts\n• preheat everything, the cup included\n• 94 °C, slow 8 s pre-infusion",
+					"textTruncated": false,
+					"link": null,
+					"domain": null,
+					"media": [
+						{
+							"preview": "media/photo-latte.svg",
+							"video": false,
+							"link": "https://www.reddit.com/r/espresso/comments/1k9w7c/"
+						},
+						{
+							"preview": "media/photo-grinder.svg",
+							"video": false,
+							"link": "https://www.reddit.com/r/espresso/comments/1k9w7c/"
+						}
+					],
+					"score": 1267,
+					"upvotePercent": 96,
+					"comments": 148,
+					"createdAt": "2026-11-18T11:05:00.000Z",
+					"crosspost": null
+				},
+				{
+					"id": "1k9v1d",
+					"url": "https://www.reddit.com/r/rpg/comments/1k9v1d/",
+					"subreddit": "r/rpg",
+					"subredditUrl": "https://www.reddit.com/r/rpg/",
+					"subredditIcon": "media/icon-ttrpg.svg",
+					"author": "u/dm_on_a_budget",
+					"authorUrl": "https://www.reddit.com/user/dm_on_a_budget/",
+					"title": "A one-page dungeon generator that runs in your browser, no account needed",
+					"kind": "link",
+					"tags": [
+						"Resource"
+					],
+					"text": "",
+					"textTruncated": false,
+					"link": "https://dungeon-sketch.example.com/",
+					"domain": "dungeon-sketch.example.com",
+					"media": [],
+					"score": 932,
+					"upvotePercent": 94,
+					"comments": 87,
+					"createdAt": "2026-11-18T09:40:00.000Z",
+					"crosspost": null
+				}
+			]
+		}
+	}
+}

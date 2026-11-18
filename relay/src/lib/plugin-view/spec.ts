@@ -649,7 +649,8 @@ export function viewImages(view: Block, data: unknown): string[] {
 export const VIEW_META_KEY = 'homebrowser/view';
 
 export type ViewPayload = {
-	plugin: { name: string; version: number; title: string };
+	/** `version`: `v3` or `community v1` */
+	plugin: { name: string; version: string; title: string };
 	status: 'completed' | 'failed' | 'paused' | 'unavailable';
 	/** null: the plugin declares no view (the panel says so politely) */
 	view: Block | null;

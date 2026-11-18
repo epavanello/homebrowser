@@ -1,5 +1,6 @@
 <script lang="ts" module>
-	export type VersionOption = { version: number; label?: string };
+	/** `value`: what `onSelect` gets back (`3`, `community`); `label`: what the menu shows */
+	export type VersionOption = { value: string; label: string };
 </script>
 
 <script lang="ts">
@@ -8,8 +9,8 @@
 	/** Picks one version of something; `onSelect` navigates or loads it */
 	type Props = {
 		versions: VersionOption[];
-		value: number;
-		onSelect: (version: number) => void;
+		value: string;
+		onSelect: (value: string) => void;
 		label?: string;
 	};
 
@@ -20,11 +21,9 @@
 	size="sm"
 	aria-label={label}
 	{value}
-	onchange={(e) => onSelect(Number(e.currentTarget.value))}
+	onchange={(e) => onSelect(e.currentTarget.value)}
 >
-	{#each versions as v (v.version)}
-		<NativeSelectOption value={v.version}>
-			v{v.version}{v.label ? ` · ${v.label}` : ''}
-		</NativeSelectOption>
+	{#each versions as v (v.value)}
+		<NativeSelectOption value={v.value}>{v.label}</NativeSelectOption>
 	{/each}
 </NativeSelect>

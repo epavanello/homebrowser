@@ -18,13 +18,14 @@ import { engine } from '#lib/server/plugins/service.ts';
 import {
 	draftProblems,
 	getPlugin,
-	getVersion,
+	getSpec,
 	listPlugins,
 	listVersions,
 	recordRun,
-	runnableVersion,
+	runnableRef,
 	saveVersion,
-	type Plugin
+	sourceOf,
+	statusLine
 } from '#lib/server/plugins/store.ts';
 import {
 	blockSchema,
@@ -60,17 +61,12 @@ export const VIEW_SUMMARY = `Blocks: Stack {children, direction?: "column"|"row"
 
 /** Plugin runs remember which plugin a paused execution belongs to */
 const holder = globalThis as typeof globalThis & {
-	__homebrowserPluginRuns?: Map<string, { pluginId: string; outputSchema: JsonSchema | null }>;
+	__homebrowserPluginRuns?: Map<
+		string,
+		{ userId: string; name: string; outputSchema: JsonSchema | null }
+	>;
 };
 const pausedPlugins = (holder.__homebrowserPluginRuns ??= new Map());
-
-function statusOf(row: Plugin): string {
-	if (row.disabled) return 'disabled';
-	if (row.activeVersion === null) return `draft v${row.latestVersion}, not reviewed by the owner`;
-	return row.latestVersion > row.activeVersion
-		? `active v${row.activeVersion}, v${row.latestVersion} awaiting the owner's review`
-		: `active v${row.activeVersion}`;
-}
 
 function clip(value: string, max: number): string {
 	return value.length > max ? `${value.slice(0, max)}\n[… cut]` : value;
@@ -202,8 +198,8 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				);
 			}
 			const lines = rows.map(
-				({ plugin: p, version: v }) =>
-					`- ${p.name} [${statusOf(p)}] (${v.hosts.join(', ')}): ${v.title}. ${clip(v.description, 300)}`
+				({ entry, spec }) =>
+					`- ${entry.name} [${statusLine(entry)}] (${spec.hosts.join(', ')}): ${spec.title}. ${clip(spec.description, 300)}`
 			);
 			return text(
 				`${lines.join('\n')}\n\nplugin_describe shows a plugin's input, output and code; plugin_run runs it (headless), plugin_show runs it and shows the result to the owner.`
@@ -216,7 +212,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 		{
 			title: 'Describe a plugin',
 			description:
-				"A plugin's input (JSON Schema and TypeScript type), output, hosts, code and versions. Read it before plugin_run, or to fix a plugin.",
+				"A plugin's input (JSON Schema and TypeScript type), output, hosts, code and versions. Read it before plugin_run, or to fix a plugin. Community plugins (from the Homebrowser repository) are forked by saving a version with the same name (plugin_save).",
 			inputSchema: z.object({
 				name: z.string().min(1).max(64),
 				version: z
@@ -224,33 +220,44 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					.int()
 					.positive()
 					.optional()
-					.describe('Default: the version plugin_run uses')
+					.describe("Default: the version plugin_run uses. One of the owner's versions (a fork)")
 			}),
 			annotations: { readOnlyHint: true, openWorldHint: false }
 		},
 		async ({ name, version }) => {
-			const row = await getPlugin(ctx.userId, name);
-			if (!row) return failure(`No plugin named "${name}". plugin_search lists them.`);
-			const chosen = await getVersion(row.id, version ?? runnableVersion(row));
+			const entry = await getPlugin(ctx.userId, name);
+			const ref = version ?? (entry && runnableRef(entry));
+			if (!entry || ref == null)
+				return failure(`No plugin named "${name}". plugin_search lists them.`);
+			const chosen = await getSpec(entry, ref);
 			if (!chosen) return failure(`${name} has no version ${version}.`);
-			const versions = await listVersions(row.id);
+			const versions = await listVersions(entry);
+			const row = entry.row;
+			const source = sourceOf(entry);
+			const origin =
+				source === 'own'
+					? "The owner's own plugin."
+					: `Community plugin by ${entry.community!.manifest.author.name} (v${entry.community!.manifest.version}).${source === 'fork' ? ' The owner has a fork of it.' : ''} To change it, plugin_save a version with the same name: a fork the owner reviews; the community version keeps running until they activate it.`;
 			return text(
 				[
-					`${row.name} v${chosen.version}: ${chosen.title}`,
-					`Status: ${statusOf(row)}`,
+					`${entry.name} ${chosen.label}: ${chosen.title}`,
+					`Status: ${statusLine(entry)}`,
+					origin,
 					`Hosts: ${chosen.hosts.join(', ')}`,
 					`Description: ${chosen.description}`,
 					`Input type: ${schemaToType(chosen.inputSchema)}`,
 					`Input schema: ${JSON.stringify(chosen.inputSchema)}`,
 					`Output schema: ${chosen.outputSchema ? JSON.stringify(chosen.outputSchema) : '(none declared)'}`,
 					`View: ${chosen.view ? JSON.stringify(chosen.view) : '(none: results are not shown as a card in the chat)'}`,
-					row.lastRunAt
+					row?.lastRunAt
 						? `Last run: ${row.lastRunAt.toISOString()}${row.lastError ? `, failed: ${row.lastError}` : ', ok'} (${row.runCount} runs, ${row.failCount} failed)`
 						: 'Never run.',
-					`Versions: ${versions
-						.slice(0, 10)
-						.map((v) => `v${v.version} (${v.author}${v.note ? `: ${clip(v.note, 80)}` : ''})`)
-						.join(', ')}`,
+					`Versions: ${[
+						...versions
+							.slice(0, 10)
+							.map((v) => `v${v.version} (${v.author}${v.note ? `: ${clip(v.note, 80)}` : ''})`),
+						...(entry.community ? [`community v${entry.community.manifest.version}`] : [])
+					].join(', ')}`,
 					'',
 					'--- Code ---',
 					chosen.code,
@@ -284,10 +291,11 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 			},
 			async ({ name, input }) =>
 				onMachine(async (machine) => {
-					const row = await getPlugin(ctx.userId, name);
-					if (!row) return failure(`No plugin named "${name}". plugin_search lists them.`);
-					if (row.disabled) return failure(`${name} is disabled by the owner.`);
-					const version = await getVersion(row.id, runnableVersion(row));
+					const entry = await getPlugin(ctx.userId, name);
+					if (!entry) return failure(`No plugin named "${name}". plugin_search lists them.`);
+					if (entry.row?.disabled) return failure(`${name} is disabled by the owner.`);
+					const ref = runnableRef(entry);
+					const version = ref === null ? null : await getSpec(entry, ref);
 					if (!version) return failure(`${name} has no runnable version.`);
 					const parsed = parseValue(version.inputSchema, input ?? {}, 'The input');
 					if (!parsed.ok) {
@@ -298,14 +306,15 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 						machineId: machine.id,
 						machineName: machine.name,
 						clientName: ctx.clientName,
-						label: `plugin ${name} v${version.version}`,
-						pluginId: row.id,
+						label: `plugin ${name} ${version.label}`,
+						plugin: name,
 						code: assembleScript(version.code, parsed.data, schemaToType(version.inputSchema)),
 						hosts: version.hosts
 					});
 					if (outcome.status === 'paused') {
 						pausedPlugins.set(outcome.executionId, {
-							pluginId: row.id,
+							userId: ctx.userId,
+							name,
 							outputSchema: version.outputSchema
 						});
 					}
@@ -314,12 +323,12 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 						name
 					});
 					if (outcome.status !== 'paused' && outcome.status !== 'unavailable') {
-						await recordRun(row.id, error);
+						await recordRun(ctx.userId, name, error);
 					}
-					await log(tool, `${name} v${version.version}`, error, machine);
+					await log(tool, `${name} ${version.label}`, error, machine);
 					const draft =
-						row.activeVersion === null
-							? `\n(Ran draft v${version.version}: the owner has not reviewed this plugin yet.)`
+						!entry.community && entry.row?.activeVersion === null
+							? `\n(Ran draft ${version.label}: the owner has not reviewed this plugin yet.)`
 							: '';
 					const [first, ...rest] = result.content;
 					const text =
@@ -331,7 +340,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					const view = version.view ? blockSchema.safeParse(version.view) : null;
 					const data = outcome.status === 'completed' && !error ? outcome.result : null;
 					const payload: ViewPayload = {
-						plugin: { name, version: version.version, title: version.title },
+						plugin: { name, version: version.label, title: version.title },
 						status:
 							outcome.status === 'completed'
 								? error
@@ -400,7 +409,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					machineName: machine.name,
 					clientName: ctx.clientName,
 					label: 'a script',
-					pluginId: null,
+					plugin: null,
 					code: assembleScript(code, value, type),
 					hosts
 				});
@@ -429,7 +438,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 			);
 			if (outcome.status === 'completed' || outcome.status === 'failed') {
 				pausedPlugins.delete(executionId);
-				if (meta) await recordRun(meta.pluginId, error);
+				if (meta) await recordRun(meta.userId, meta.name, error);
 			}
 			return result;
 		}
@@ -439,7 +448,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 		'plugin_save',
 		{
 			title: 'Save a plugin',
-			description: `Save a script as a plugin (new, or a new version of an existing one) so it can be found with plugin_search and run with plugin_run. Try the code with script_run first. A new version you save is not used until the owner activates it on the relay site, except for a plugin that was never activated (its latest draft runs). The code uses the same page API as script_run.`,
+			description: `Save a script as a plugin (new, or a new version of an existing one) so it can be found with plugin_search and run with plugin_run. Try the code with script_run first. A new version you save is not used until the owner activates it on the relay site, except for a plugin that was never activated (its latest draft runs). Saving under the name of a community plugin forks it (the community version runs until the owner activates yours). The code uses the same page API as script_run.`,
 			inputSchema: z.object({
 				name: z
 					.string()
@@ -473,6 +482,15 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					.describe(
 						`Optional: how the result is shown to the owner in the chat, as blocks bound to the result (no code). Needs outputSchema; every path is checked against it. ${VIEW_SUMMARY}`
 					),
+				example: z
+					.object({
+						input: z.record(z.string(), z.unknown()).optional(),
+						output: z.unknown()
+					})
+					.optional()
+					.describe(
+						"Optional, with a view: a small invented result (2-3 items, fictional names and text, never the owner's real data) matching outputSchema. The plugin page draws it with the view so the owner sees what the plugin shows. Images: https URLs on the plugin's hosts, or omit them."
+					),
 				note: z.string().max(500).optional().describe('What changed in this version')
 			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
@@ -486,6 +504,12 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				inputSchema: args.inputSchema,
 				outputSchema: args.outputSchema ?? null,
 				view: args.view ?? null,
+				example: args.example
+					? {
+							...(args.example.input ? { input: args.example.input } : {}),
+							output: args.example.output
+						}
+					: null,
 				code: args.code,
 				note: args.note ?? null
 			};
@@ -499,9 +523,11 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 			});
 			await log('plugin_save', `${draft.name} v${saved.version}`, null);
 			const runs =
-				saved.plugin.activeVersion === null
-					? `plugin_run uses it now (as a draft) until the owner reviews it.`
-					: `plugin_run keeps using v${saved.plugin.activeVersion} until the owner activates v${saved.version}.`;
+				saved.plugin.activeVersion !== null
+					? `plugin_run keeps using v${saved.plugin.activeVersion} until the owner activates v${saved.version}.`
+					: saved.fork
+						? `It is a fork of the community plugin: plugin_run keeps using the community version until the owner activates v${saved.version}.`
+						: `plugin_run uses it now (as a draft) until the owner reviews it.`;
 			return text(
 				`Saved ${draft.name} v${saved.version}${saved.created ? ' (new plugin)' : ''}. ${runs} The owner reviews it at ${ORIGIN}/plugins/${draft.name}.`
 			);

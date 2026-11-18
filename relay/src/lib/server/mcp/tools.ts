@@ -143,7 +143,7 @@ async function withPluginHint(
 	if (!found.length) return result;
 	const list = found
 		.slice(0, 5)
-		.map(({ plugin: p, version: v }) => `${p.name} (${v.title})`)
+		.map(({ entry, spec }) => `${entry.name} (${spec.title})`)
 		.join('; ');
 	const hint = `\n\nSaved plugins for ${host}: ${list}. If one does what you need, plugin_run is one call and cheaper than reading this page.`;
 	const [first, ...rest] = result.content;

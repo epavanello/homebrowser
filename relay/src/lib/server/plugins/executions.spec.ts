@@ -60,7 +60,7 @@ function setup(ops: ScriptOp[], answer: (op: ScriptOp) => ScriptOpResult) {
 			machineName: 'home',
 			clientName: null,
 			label: 'a script',
-			pluginId: null,
+			plugin: null,
 			code: '',
 			hosts: ['shop.example']
 		});

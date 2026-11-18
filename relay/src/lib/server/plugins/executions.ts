@@ -64,7 +64,8 @@ export type Execution = {
 	clientName: string | null;
 	/** `plugin x.timeline v3` or `script` (approvals and activity name it) */
 	label: string;
-	pluginId: string | null;
+	/** The plugin being run, by name (null for a one-off script) */
+	plugin: string | null;
 	/** The assembled script (library line + code) */
 	code: string;
 	hosts: string[];

@@ -1,0 +1,15 @@
+{
+	// Type-checks plugin scripts against the page API (sdk.d.ts) like the sandbox does:
+	// strict, ES2023, no DOM. Run by `pnpm --filter relay check`.
+	"compilerOptions": {
+		"target": "ES2023",
+		"lib": ["ES2023"],
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"types": [],
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true
+	},
+	"include": ["sdk.d.ts", "*/script.ts"]
+}

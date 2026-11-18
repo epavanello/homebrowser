@@ -165,6 +165,11 @@ export const activity = sqliteTable(
  * A plugin: a named script (Playwright-style `page` API) the agent runs with `plugin_run`
  * instead of reading pages step by step. Its code and schemas live in `pluginVersion`; this row
  * says which version runs. Agents add versions; only the owner activates one.
+ *
+ * Community plugins (the repository's `plugins/` folder) are not stored: a row with their name
+ * holds the owner's settings and statistics for them (`latestVersion` 0: no versions of their
+ * own), or the owner's fork (versions saved under the same name; `activeVersion` null means
+ * the community version runs).
  */
 export const plugin = sqliteTable(
 	'plugin',
@@ -175,8 +180,12 @@ export const plugin = sqliteTable(
 			.references(() => user.id, { onDelete: 'cascade' }),
 		/** Identifier the agent uses, unique per user (`x.timeline`) */
 		name: text('name').notNull(),
-		/** The version `plugin_run` uses; null until the owner activates one (then: the latest) */
+		/**
+		 * The version `plugin_run` uses; null until the owner activates one (then: the community
+		 * version if there is one, else the latest)
+		 */
 		activeVersion: integer('active_version'),
+		/** 0 for a community plugin the owner has no versions of */
 		latestVersion: integer('latest_version').notNull(),
 		/** Disabled plugins are listed but never run */
 		disabled: integer('disabled', { mode: 'boolean' }).notNull().default(false),
@@ -215,6 +224,10 @@ export const pluginVersion = sqliteTable(
 		code: text('code').notNull(),
 		author: text('author', { enum: PLUGIN_AUTHORS }).notNull(),
 		clientName: text('client_name'),
+		/** Invented sample data drawn with the view on the plugin page (`{ input?, output }`) */
+		example: json<{ input?: Record<string, unknown>; output: unknown } | null>('example'),
+		/** What this version started from: `v3`, or `community@2` for a fork */
+		basedOn: text('based_on'),
 		/** What changed, in the author's words */
 		note: text('note'),
 		createdAt: createdAt()

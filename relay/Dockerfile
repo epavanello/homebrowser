@@ -11,6 +11,8 @@ COPY relay/package.json relay/
 COPY daemon/package.json daemon/
 RUN corepack enable && pnpm install --frozen-lockfile --filter relay...
 COPY protocol protocol
+# Community plugins are bundled into the server at build time
+COPY plugins plugins
 COPY relay relay
 RUN pnpm --filter relay build
 

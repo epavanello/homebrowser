@@ -176,6 +176,20 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   start: calls before the paused one get their recorded answers (the browser is not touched
   again), the paused one gets the approval's outcome, later ones run live. A script whose calls
   differ on the second run (time, randomness) is stopped. Paused runs live in the relay's memory.
+- **Community plugins and forks.** Plugins published in the repository (`plugins/<name>/`:
+  `plugin.json`, `script.ts`, `media/`) are bundled into the relay at build time and available to
+  every owner, enabled until they disable them. `plugin.json` is checked by a Zod schema
+  (`#lib/plugins/manifest.ts`) that also generates `plugins/plugin.schema.json`, so editors flag
+  mistakes as you type; a test runs every plugin through the same checks as `plugin_save` (schemas,
+  view, example, script types). A version saved under a community plugin's name is a **fork**,
+  stored in the owner's database: the community version keeps running until the owner activates
+  the fork, and deleting the fork brings it back. Community scripts are modules
+  (`export default async function run(page, input)`, typed against `plugins/sdk.d.ts`); agents'
+  scripts are function bodies. Both run the same way.
+- **Examples.** A plugin may carry an invented `example` (`{ input?, output }`, checked against
+  its schemas). The plugin page draws it with the view, so the owner sees what the plugin shows
+  before running it; without one, placeholder values are generated from the output schema.
+  Community examples use their own bundled images; nothing is fetched from the plugin's site.
 - **Versions and review.** Every save is an immutable version (`plugin_version`). An agent's new
   version is not used until the owner activates it, except for a plugin that was never activated
   (its latest draft runs, flagged as such). The owner's own edits are active at once. Input and

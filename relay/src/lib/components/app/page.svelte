@@ -43,10 +43,12 @@
 		meta?: Snippet;
 		/** Primary actions, right-aligned */
 		actions?: Snippet;
+		/** Replaces the title block with a richer one (a plugin's tile and names); `title` still names the tab */
+		hero?: Snippet;
 		children: Snippet;
 	};
 
-	let { title, description, variant, back, meta, actions, children }: Props = $props();
+	let { title, description, variant, back, meta, actions, hero, children }: Props = $props();
 
 	const styles = $derived(pageVariants({ variant }));
 </script>
@@ -68,11 +70,15 @@
 					<ChevronLeft class="size-3.5" />{back.label}
 				</a>
 			{/if}
-			<div class="flex flex-wrap items-center gap-2">
-				<h1 class={styles.title()}>{title}</h1>
-				{#if meta}{@render meta()}{/if}
-			</div>
-			{#if description}<p class={styles.description()}>{description}</p>{/if}
+			{#if hero}
+				{@render hero()}
+			{:else}
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class={styles.title()}>{title}</h1>
+					{#if meta}{@render meta()}{/if}
+				</div>
+				{#if description}<p class={styles.description()}>{description}</p>{/if}
+			{/if}
 		</div>
 		{#if actions}<div class="ml-auto flex items-center gap-2">{@render actions()}</div>{/if}
 	</header>

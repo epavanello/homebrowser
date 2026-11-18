@@ -13,13 +13,14 @@
 		"build:app": "vite build --config vite.app.config.ts && vite build --config vite.view.config.ts",
 		"start": "node server.js",
 		"prepare": "svelte-kit sync || echo ''",
-		"check": "pnpm build:app && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check": "pnpm build:app && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p ../plugins",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test": "vitest --run",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
-		"auth:schema": "auth generate --config src/lib/server/auth.ts --output src/lib/server/db/schema/auth.ts --yes && prettier --write src/lib/server/db/schema/auth.ts"
+		"auth:schema": "auth generate --config src/lib/server/auth.ts --output src/lib/server/db/schema/auth.ts --yes && prettier --write src/lib/server/db/schema/auth.ts",
+		"plugins:sdk": "node scripts/plugins-sdk.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

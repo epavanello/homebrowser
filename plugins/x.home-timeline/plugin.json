@@ -1,0 +1,498 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "x.home-timeline",
+	"version": 1,
+	"title": "Latest N posts from your X home timeline (For you or Following) as JSON",
+	"description": "Reads the owner's home timeline on x.com (needs the owner logged in) by intercepting the HomeTimeline / HomeLatestTimeline GraphQL responses: no DOM parsing, read only (no likes, posts or follows). Full text even for long posts, t.co links expanded, media links removed, HTML entities decoded. For reposts, author and metrics are the original post's and repostedBy says who reposted it; a quoted post comes as `quoted` with the same shape. Media carry a poster image, whether they are videos and their page on X (where videos play). Limits: about 30 posts per page, each extra page takes 20-30 s of scrolling; \"following\" is the second tab (X remembers the last tab used); the order is X's, not necessarily chronological.",
+	"category": "social",
+	"tags": [
+		"x",
+		"twitter",
+		"timeline",
+		"feed"
+	],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#0f1419",
+	"hosts": [
+		"x.com",
+		"twimg.com"
+	],
+	"prompts": [
+		"Show me the latest 20 posts from my X timeline",
+		"What are the people I follow on X talking about today?",
+		"Summarize my X Following tab and link the three most discussed posts"
+	],
+	"inputSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"count": {
+				"default": 20,
+				"description": "How many posts to return",
+				"maximum": 100,
+				"minimum": 1,
+				"type": "integer"
+			},
+			"feed": {
+				"default": "for_you",
+				"description": "Home tab: For you or Following",
+				"enum": [
+					"for_you",
+					"following"
+				],
+				"type": "string"
+			},
+			"includePromoted": {
+				"default": false,
+				"description": "Include promoted posts",
+				"type": "boolean"
+			}
+		},
+		"type": "object"
+	},
+	"outputSchema": {
+		"$defs": {
+			"author": {
+				"properties": {
+					"avatar": {
+						"description": "Profile picture URL (pbs.twimg.com)",
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"handle": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"name": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"verified": {
+						"type": "boolean"
+					}
+				},
+				"type": "object"
+			},
+			"post": {
+				"properties": {
+					"author": {
+						"$ref": "#/$defs/author"
+					},
+					"createdAt": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"id": {
+						"type": "string"
+					},
+					"inReplyTo": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"lang": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"media": {
+						"items": {
+							"properties": {
+								"link": {
+									"description": "The media's page on X (where videos play)",
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"preview": {
+									"description": "Image or video thumbnail (pbs.twimg.com)",
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"type": {
+									"description": "photo, video or animated_gif",
+									"type": "string"
+								},
+								"url": {
+									"description": "Photo, or the highest-bitrate mp4",
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"video": {
+									"description": "A video or GIF: preview is its poster",
+									"type": "boolean"
+								}
+							},
+							"type": "object"
+						},
+						"type": "array"
+					},
+					"metrics": {
+						"properties": {
+							"bookmarks": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"likes": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"quotes": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"replies": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"reposts": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"views": {
+								"type": [
+									"number",
+									"null"
+								]
+							}
+						},
+						"type": "object"
+					},
+					"promoted": {
+						"description": "Timeline posts only",
+						"type": "boolean"
+					},
+					"quoted": {
+						"anyOf": [
+							{
+								"$ref": "#/$defs/post"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"repostedBy": {
+						"anyOf": [
+							{
+								"$ref": "#/$defs/author"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Timeline posts only: who reposted it"
+					},
+					"text": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"url",
+					"author",
+					"text",
+					"createdAt",
+					"metrics"
+				],
+				"type": "object"
+			}
+		},
+		"properties": {
+			"feed": {
+				"type": "string"
+			},
+			"pagesFetched": {
+				"type": "integer"
+			},
+			"posts": {
+				"items": {
+					"$ref": "#/$defs/post"
+				},
+				"type": "array"
+			},
+			"requested": {
+				"type": "integer"
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"skippedPromoted": {
+				"type": "integer"
+			}
+		},
+		"required": [
+			"feed",
+			"requested",
+			"returned",
+			"pagesFetched",
+			"skippedPromoted",
+			"posts"
+		],
+		"type": "object"
+	},
+	"view": {
+		"type": "List",
+		"empty": "No posts",
+		"item": {
+			"type": "Card",
+			"children": [
+				{
+					"type": "Header",
+					"image": "$.author.avatar",
+					"link": "$.url",
+					"profile": "https://x.com/{$.author.handle}",
+					"subtitle": "@{$.author.handle}",
+					"time": "$.createdAt",
+					"title": "$.author.name"
+				},
+				{
+					"type": "Text",
+					"value": "$.text"
+				},
+				{
+					"type": "Images",
+					"items": "$.media",
+					"link": "$.link",
+					"size": "md",
+					"src": "$.preview",
+					"video": "$.video"
+				},
+				{
+					"type": "With",
+					"child": {
+						"type": "Card",
+						"children": [
+							{
+								"type": "Header",
+								"image": "$.author.avatar",
+								"link": "$.url",
+								"profile": "https://x.com/{$.author.handle}",
+								"subtitle": "@{$.author.handle}",
+								"time": "$.createdAt",
+								"title": "$.author.name"
+							},
+							{
+								"type": "Text",
+								"value": "$.text"
+							},
+							{
+								"type": "Images",
+								"items": "$.media",
+								"link": "$.link",
+								"size": "sm",
+								"src": "$.preview",
+								"video": "$.video"
+							}
+						],
+						"variant": "inset"
+					},
+					"value": "$.quoted"
+				},
+				{
+					"type": "Stats",
+					"items": [
+						{
+							"icon": "message",
+							"label": "Replies",
+							"value": "$.metrics.replies"
+						},
+						{
+							"icon": "repeat",
+							"label": "Reposts",
+							"value": "$.metrics.reposts"
+						},
+						{
+							"icon": "heart",
+							"label": "Likes",
+							"value": "$.metrics.likes"
+						},
+						{
+							"icon": "eye",
+							"label": "Views",
+							"value": "$.metrics.views"
+						}
+					]
+				}
+			]
+		},
+		"items": "$.posts"
+	},
+	"example": {
+		"input": {
+			"count": 3,
+			"feed": "for_you"
+		},
+		"output": {
+			"feed": "for_you",
+			"requested": 3,
+			"returned": 3,
+			"pagesFetched": 1,
+			"skippedPromoted": 1,
+			"posts": [
+				{
+					"id": "1850000000000000010",
+					"url": "https://x.com/maraquinn/status/1850000000000000010",
+					"author": {
+						"name": "Mara Quinn",
+						"handle": "maraquinn",
+						"avatar": "media/avatar-mara.svg",
+						"verified": true
+					},
+					"text": "Golden hour from the ridge after a 5 a.m. start. Worth every switchback. 🏔️",
+					"createdAt": "2026-11-18T16:41:00.000Z",
+					"lang": "en",
+					"metrics": {
+						"replies": 38,
+						"reposts": 121,
+						"quotes": 6,
+						"likes": 2410,
+						"bookmarks": 87,
+						"views": 31800
+					},
+					"media": [
+						{
+							"type": "photo",
+							"video": false,
+							"url": "https://pbs.twimg.com/media/alps.jpg",
+							"preview": "media/photo-alps.svg",
+							"link": "https://x.com/maraquinn/status/1850000000000000010/photo/1"
+						}
+					],
+					"inReplyTo": null,
+					"quoted": null,
+					"repostedBy": null,
+					"promoted": false
+				},
+				{
+					"id": "1850000000000000011",
+					"url": "https://x.com/devonbuilds/status/1850000000000000011",
+					"author": {
+						"name": "Devon Okafor",
+						"handle": "devonbuilds",
+						"avatar": "media/avatar-devon.svg",
+						"verified": false
+					},
+					"text": "The best part of this release is the offline sync. Tried it on a train with no signal: zero conflicts when I got back online.",
+					"createdAt": "2026-11-18T15:12:00.000Z",
+					"lang": "en",
+					"metrics": {
+						"replies": 12,
+						"reposts": 40,
+						"quotes": 3,
+						"likes": 388,
+						"bookmarks": 21,
+						"views": 9100
+					},
+					"media": [],
+					"inReplyTo": null,
+					"quoted": {
+						"id": "1850000000000000001",
+						"url": "https://x.com/lumenlabs/status/1850000000000000001",
+						"author": {
+							"name": "Lumen Labs",
+							"handle": "lumenlabs",
+							"avatar": "media/avatar-lumen.svg",
+							"verified": true
+						},
+						"text": "Today we're shipping Orbit 2.0: offline sync, a new editor and 3x faster search. Watch the 90-second tour.",
+						"createdAt": "2026-11-18T08:02:00.000Z",
+						"lang": "en",
+						"metrics": {
+							"replies": 214,
+							"reposts": 1630,
+							"quotes": 402,
+							"likes": 9800,
+							"bookmarks": 1210,
+							"views": 412000
+						},
+						"media": [
+							{
+								"type": "video",
+								"video": true,
+								"url": "https://video.twimg.com/ext_tw_video/1850000000000000001/vid/1280x720/launch.mp4",
+								"preview": "media/video-launch.svg",
+								"link": "https://x.com/lumenlabs/status/1850000000000000001/video/1"
+							}
+						],
+						"inReplyTo": null,
+						"quoted": null,
+						"repostedBy": null,
+						"promoted": false
+					},
+					"repostedBy": null,
+					"promoted": false
+				},
+				{
+					"id": "1850000000000000012",
+					"url": "https://x.com/ines_roy/status/1850000000000000012",
+					"author": {
+						"name": "Inès Roy",
+						"handle": "ines_roy",
+						"avatar": "media/avatar-ines.svg",
+						"verified": false
+					},
+					"text": "Small habit that changed my week: one plugin per boring task. My agent now reads three feeds and my bank's statement page in a single call each, and I review what it found over coffee.",
+					"createdAt": "2026-11-18T13:55:00.000Z",
+					"lang": "en",
+					"metrics": {
+						"replies": 64,
+						"reposts": 210,
+						"quotes": 19,
+						"likes": 3120,
+						"bookmarks": 640,
+						"views": 88200
+					},
+					"media": [
+						{
+							"type": "photo",
+							"video": false,
+							"url": "https://pbs.twimg.com/media/desk.jpg",
+							"preview": "media/photo-desk.svg",
+							"link": "https://x.com/ines_roy/status/1850000000000000012/photo/1"
+						}
+					],
+					"inReplyTo": null,
+					"quoted": null,
+					"repostedBy": {
+						"name": "Devon Okafor",
+						"handle": "devonbuilds",
+						"avatar": "media/avatar-devon.svg",
+						"verified": false
+					},
+					"promoted": false
+				}
+			]
+		}
+	}
+}

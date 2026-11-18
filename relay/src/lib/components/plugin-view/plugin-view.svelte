@@ -34,7 +34,7 @@
 	{:else}
 		<div class={styles.heading()}>
 			<span class={styles.name()}>{payload.plugin.title}</span>
-			<span class={styles.version()}>{payload.plugin.name} · v{payload.plugin.version}</span>
+			<span class={styles.version()}>{payload.plugin.name} · {payload.plugin.version}</span>
 		</div>
 		{#if payload.status !== 'completed'}
 			<p class={styles.notice()}>{payload.message ?? 'The plugin did not complete.'}</p>

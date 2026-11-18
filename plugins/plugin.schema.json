@@ -1,0 +1,592 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"type": "object",
+	"properties": {
+		"$schema": {
+			"description": "\"../plugin.schema.json\": lets editors check this file",
+			"type": "string"
+		},
+		"name": {
+			"type": "string",
+			"maxLength": 64,
+			"pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
+			"description": "Identifier agents use, site first: \"x.home-timeline\". Must equal the folder name."
+		},
+		"version": {
+			"type": "integer",
+			"minimum": 1,
+			"maximum": 9007199254740991,
+			"description": "Bump it in every pull request that changes the plugin (forks record it)."
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 120,
+			"description": "One line: what it does."
+		},
+		"description": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 2000,
+			"description": "A few sentences: when to use it, what it returns, its limits. Inputs and outputs are shown from the schemas."
+		},
+		"category": {
+			"type": "string",
+			"enum": [
+				"social",
+				"news",
+				"shopping",
+				"travel",
+				"work",
+				"developer",
+				"media",
+				"finance",
+				"other"
+			],
+			"description": "Where the directory lists it."
+		},
+		"tags": {
+			"description": "A few lowercase words for search: \"timeline\", \"feed\".",
+			"maxItems": 8,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"maxLength": 24,
+				"pattern": "^[a-z0-9][a-z0-9-]*$"
+			}
+		},
+		"author": {
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 80,
+					"description": "Display name."
+				},
+				"github": {
+					"description": "GitHub handle, without @.",
+					"type": "string",
+					"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+				}
+			},
+			"required": [
+				"name"
+			],
+			"additionalProperties": false
+		},
+		"accent": {
+			"description": "Brand color of the tile, e.g. \"#ff4500\".",
+			"type": "string",
+			"pattern": "^#[0-9a-fA-F]{6}$"
+		},
+		"hosts": {
+			"minItems": 1,
+			"maxItems": 10,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"pattern": "^(\\*\\.)?([a-z0-9-]+\\.)+[a-z0-9-]{2,}$"
+			},
+			"description": "Hosts the script may open and read responses from (subdomains included); add image CDNs the view shows."
+		},
+		"prompts": {
+			"description": "Things to ask an agent that would use this plugin: \"Show me my X timeline\".",
+			"maxItems": 6,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 160
+			}
+		},
+		"inputSchema": {
+			"type": "object",
+			"description": "JSON Schema of the input, type \"object\".",
+			"allOf": [
+				{
+					"$ref": "http://json-schema.org/draft-07/schema#"
+				}
+			]
+		},
+		"outputSchema": {
+			"type": "object",
+			"description": "JSON Schema of the result (recommended: results are checked against it).",
+			"allOf": [
+				{
+					"$ref": "http://json-schema.org/draft-07/schema#"
+				}
+			]
+		},
+		"view": {
+			"description": "How the result is shown as cards, bound to paths of outputSchema.",
+			"allOf": [
+				{
+					"$ref": "#/definitions/block"
+				}
+			]
+		},
+		"example": {
+			"description": "Sample data (invented, never real people) to preview the view.",
+			"type": "object",
+			"properties": {
+				"input": {
+					"description": "An input it accepts.",
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {}
+				},
+				"output": {
+					"description": "An invented result matching outputSchema, drawn with the view on the plugin page. Images: \"media/<file>\" in this folder."
+				}
+			},
+			"required": [
+				"output"
+			],
+			"additionalProperties": false
+		}
+	},
+	"required": [
+		"name",
+		"version",
+		"title",
+		"description",
+		"category",
+		"author",
+		"hosts",
+		"inputSchema"
+	],
+	"additionalProperties": false,
+	"definitions": {
+		"block": {
+			"oneOf": [
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Stack"
+						},
+						"direction": {
+							"type": "string",
+							"enum": [
+								"column",
+								"row"
+							]
+						},
+						"children": {
+							"minItems": 1,
+							"maxItems": 30,
+							"type": "array",
+							"items": {
+								"$ref": "#/definitions/block"
+							}
+						}
+					},
+					"required": [
+						"type",
+						"children"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "List"
+						},
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"item": {
+							"$ref": "#/definitions/block"
+						},
+						"empty": {
+							"type": "string",
+							"maxLength": 200
+						},
+						"children": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"highlight": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"fold": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 10
+						}
+					},
+					"required": [
+						"type",
+						"items",
+						"item"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Card"
+						},
+						"variant": {
+							"type": "string",
+							"enum": [
+								"default",
+								"inset"
+							]
+						},
+						"children": {
+							"minItems": 1,
+							"maxItems": 30,
+							"type": "array",
+							"items": {
+								"$ref": "#/definitions/block"
+							}
+						}
+					},
+					"required": [
+						"type",
+						"children"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "With"
+						},
+						"value": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"child": {
+							"$ref": "#/definitions/block"
+						}
+					},
+					"required": [
+						"type",
+						"value",
+						"child"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Header"
+						},
+						"title": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"subtitle": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"image": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"time": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"link": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"profile": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						}
+					},
+					"required": [
+						"type",
+						"title"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Text"
+						},
+						"value": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"tone": {
+							"type": "string",
+							"enum": [
+								"default",
+								"muted",
+								"strong"
+							]
+						}
+					},
+					"required": [
+						"type",
+						"value"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Images"
+						},
+						"src": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"video": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"link": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"size": {
+							"type": "string",
+							"enum": [
+								"sm",
+								"md",
+								"lg"
+							]
+						}
+					},
+					"required": [
+						"type",
+						"src"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Stats"
+						},
+						"items": {
+							"minItems": 1,
+							"maxItems": 12,
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"label": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"value": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"icon": {
+										"type": "string",
+										"enum": [
+											"heart",
+											"message",
+											"repeat",
+											"eye",
+											"bookmark",
+											"star",
+											"quote",
+											"share",
+											"clock",
+											"user",
+											"tag",
+											"trend",
+											"download",
+											"price"
+										]
+									}
+								},
+								"required": [
+									"label",
+									"value"
+								],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": [
+						"type",
+						"items"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Fields"
+						},
+						"items": {
+							"minItems": 1,
+							"maxItems": 40,
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"label": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"value": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 500
+									}
+								},
+								"required": [
+									"label",
+									"value"
+								],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": [
+						"type",
+						"items"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Table"
+						},
+						"rows": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"columns": {
+							"minItems": 1,
+							"maxItems": 12,
+							"type": "array",
+							"items": {
+								"type": "object",
+								"properties": {
+									"label": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 80
+									},
+									"value": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 500
+									}
+								},
+								"required": [
+									"label",
+									"value"
+								],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": [
+						"type",
+						"rows",
+						"columns"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Badge"
+						},
+						"value": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						}
+					},
+					"required": [
+						"type",
+						"value"
+					],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"const": "Link"
+						},
+						"href": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"label": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						}
+					},
+					"required": [
+						"type",
+						"href"
+					],
+					"additionalProperties": false
+				}
+			]
+		}
+	},
+	"$id": "https://homebrowser.dev/plugin.schema.json",
+	"title": "Homebrowser plugin manifest",
+	"description": "plugins/<name>/plugin.json. Generated from relay/src/lib/plugins/manifest.ts: do not edit by hand."
+}

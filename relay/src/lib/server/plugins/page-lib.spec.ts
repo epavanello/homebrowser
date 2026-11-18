@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
-import { assembleScript, DECLARATIONS, fixLines, PAGE_LIB } from './page-lib.ts';
+import { assembleScript, DECLARATIONS, fixLines, PAGE_LIB, scriptProblems } from './page-lib.ts';
 
 /** Type-checks a script the way the runner does: strict, ES2023, body of an async function */
 function typeErrors(code: string): string[] {
@@ -51,6 +51,41 @@ describe('page library', () => {
 	test('the unsupported Playwright surface is a type error, not a silent no-op', () => {
 		const errors = typeErrors(assembleScript('await page.evaluate(() => document.cookie);', {}));
 		expect(errors.join('\n')).toMatch(/evaluate/);
+	});
+});
+
+describe('module scripts', () => {
+	const module = [
+		"import type { Ignored } from './nothing';",
+		'type Input = { count?: number };',
+		'export default async function run(page: Page, input: Input) {',
+		"\tawait page.goto('https://example.com');",
+		'\treturn { count: input.count ?? 1, url: page.url() };',
+		'}'
+	].join('\n');
+
+	test('run with the page and the input, keeping their line numbers', () => {
+		const script = assembleScript(module, { count: 2 }, '{ count?: number }');
+		const lines = script.split('\n');
+		expect(lines[4]).toBe("\tawait page.goto('https://example.com');");
+		expect(lines[1]).toBe('');
+		expect(typeErrors(script)).toEqual([]);
+		expect(scriptProblems(module)).toEqual([]);
+	});
+
+	test('a parameter type that does not match the input schema is a type error', () => {
+		const script = assembleScript(
+			module.replace('{ count?: number }', '{ count: string }'),
+			{},
+			'{ count?: number }'
+		);
+		expect(typeErrors(script).length).toBeGreaterThan(0);
+	});
+
+	test('imports and other exports are refused', () => {
+		expect(scriptProblems(`import { x } from 'y';\n${module}`)).toHaveLength(1);
+		expect(scriptProblems('export const a = 1;\nreturn a;')).toHaveLength(1);
+		expect(scriptProblems('return 1;')).toEqual([]);
 	});
 });
 

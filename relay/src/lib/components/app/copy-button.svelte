@@ -5,11 +5,18 @@
 
 	/**
 	 * Copies `value` to the clipboard and confirms with a check mark for a moment. Icon-only by
-	 * default; `showLabel` adds a visible "Copy" / "Copied" text (onboarding, primary commands).
+	 * default; `showLabel` adds a visible "Copy" / "Copied" text (onboarding, primary commands),
+	 * or `text` instead of "Copy".
 	 */
-	type Props = { value: string; label?: string; showLabel?: boolean; variant?: ButtonVariant };
+	type Props = {
+		value: string;
+		label?: string;
+		showLabel?: boolean;
+		text?: string;
+		variant?: ButtonVariant;
+	};
 
-	let { value, label = 'Copy', showLabel = false, variant = 'ghost' }: Props = $props();
+	let { value, label = 'Copy', showLabel = false, text, variant = 'ghost' }: Props = $props();
 
 	let copied = $state(false);
 
@@ -22,7 +29,7 @@
 
 {#if showLabel}
 	<Button {variant} size="xs" icon={copied ? Check : Copy} aria-label={label} onclick={copy}>
-		{copied ? 'Copied' : 'Copy'}
+		{copied ? 'Copied' : (text ?? 'Copy')}
 	</Button>
 {:else}
 	<Button

@@ -312,15 +312,56 @@ export const PAGE_LIB = SOURCE.trim()
 export const LIB_LINES = 1;
 
 /**
- * The script the runner gets: the library and `input` on line 1, the author's code from line 2,
- * then `return null` for scripts that return nothing.
+ * Scripts come in two forms:
+ * - a body (what agents write with `script_run`): top-level `await`, `page` and `input` in scope,
+ *   `return` the result;
+ * - a module (community plugins, `plugins/<name>/script.ts`, typed in the editor):
+ *   `export default async function run(page: Page, input: Input) { … }`. Types and helpers may
+ *   sit around it; `import type` lines are dropped (`plugins/sdk.d.ts` is global), nothing else
+ *   is imported or exported.
+ * Both run the same way: a module's function is called with the run's `page` and `input`, and
+ * its parameter types are checked against the plugin's input schema.
+ */
+const MODULE_HEAD = /^export default async function\s*([A-Za-z_$][\w$]*)?\s*\(/m;
+
+export const isModuleScript = (code: string) => MODULE_HEAD.test(code);
+
+/** What keeps a script from running in either form (beyond type errors, which the runner reports) */
+export function scriptProblems(code: string): string[] {
+	const problems: string[] = [];
+	const module = isModuleScript(code);
+	const heads = code.match(new RegExp(MODULE_HEAD.source, 'gm'))?.length ?? 0;
+	if (heads > 1) problems.push('code: only one "export default async function".');
+	code.split('\n').forEach((line, index) => {
+		if (/^\s*import\s+type\b/.test(line) && module) return;
+		if (MODULE_HEAD.test(line)) return;
+		if (/^\s*(import|export)\b/.test(line)) {
+			problems.push(
+				`code line ${index + 1}: no imports or exports (scripts run in a sandbox; a module script has only "export default async function run(page, input) { … }").`
+			);
+		}
+	});
+	return problems;
+}
+
+/**
+ * The script the runner gets: the library and `input` on line 1, the author's code from line 2
+ * (a module keeps its line numbers: its type imports become empty lines), then `return null`
+ * for scripts that return nothing.
  * `inputType` is a TypeScript type for `input` (from the plugin's schema); without one, the type
  * is inferred from the value.
  */
 export function assembleScript(code: string, input: unknown, inputType?: string): string {
 	const annotation = inputType ? `: ${inputType}` : '';
-	// The trailing return makes `return` optional (the runner's wrapper declares a result)
-	return `${PAGE_LIB} const input${annotation} = ${JSON.stringify(input ?? {})};\n${code}\nreturn null;`;
+	const head = `${PAGE_LIB} const input${annotation} = ${JSON.stringify(input ?? {})};`;
+	if (!isModuleScript(code)) return `${head}\n${code}\nreturn null;`;
+	const body = code
+		.split('\n')
+		.map((line) => (/^\s*import\s+type\b/.test(line) ? '' : line))
+		.join('\n')
+		.replace(MODULE_HEAD, 'async function __plugin(');
+	// The assignment checks the function's parameters against the real input type
+	return `${head}\n${body}\nconst __run: (page_: Page, input_: typeof input) => Promise<unknown> = __plugin;\nreturn await __run(page, input);`;
 }
 
 /**

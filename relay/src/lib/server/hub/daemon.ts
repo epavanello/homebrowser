@@ -34,6 +34,8 @@ type PendingCall = {
 export type DaemonStatus = {
 	online: boolean;
 	browser: string | null;
+	/** What the connected daemon supports beyond the base protocol (`scripts`) */
+	features: string[];
 	connectedAt: number | null;
 	state: BrowserState | null;
 };
@@ -44,7 +46,13 @@ export class DaemonLink {
 	#socket: WebSocket | null = null;
 	#calls = new Map<number, PendingCall>();
 	#nextId = 1;
-	#status: DaemonStatus = { online: false, browser: null, connectedAt: null, state: null };
+	#status: DaemonStatus = {
+		online: false,
+		browser: null,
+		features: [],
+		connectedAt: null,
+		state: null
+	};
 	#ping: NodeJS.Timeout | null = null;
 	#frameListeners = new Set<(frame: Buffer) => void>();
 	#fieldListeners = new Set<(fields: FieldBox[]) => void>();
@@ -90,7 +98,13 @@ export class DaemonLink {
 				call.reject(new DaemonError('OFFLINE', 'The machine disconnected.'));
 				this.#calls.delete(id);
 			}
-			this.#setStatus({ online: false, browser: null, connectedAt: null, state: null });
+			this.#setStatus({
+				online: false,
+				browser: null,
+				features: [],
+				connectedAt: null,
+				state: null
+			});
 		});
 	}
 
@@ -103,6 +117,7 @@ export class DaemonLink {
 				this.#setStatus({
 					online: true,
 					browser: message.browser,
+					features: Array.isArray(message.features) ? message.features.map(String) : [],
 					connectedAt: Date.now(),
 					state: message.state
 				});

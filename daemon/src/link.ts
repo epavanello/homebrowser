@@ -4,6 +4,7 @@
  */
 import WebSocket from 'ws';
 import {
+	DAEMON_FEATURES,
 	PROTOCOL_VERSION,
 	type BrowserState,
 	type DaemonMessage,
@@ -66,7 +67,13 @@ export class RelayLink {
 				viewport: this.#browser.config.screen
 			};
 			const state = await withTimeout(this.#browser.state(), 5000, empty);
-			this.#send({ t: 'hello', version: PROTOCOL_VERSION, browser: this.#browser.version, state });
+			this.#send({
+				t: 'hello',
+				version: PROTOCOL_VERSION,
+				browser: this.#browser.version,
+				state,
+				features: [...DAEMON_FEATURES]
+			});
 		});
 		socket.on('ping', () => this.#armWatchdog());
 		socket.on('message', (data, isBinary) => {

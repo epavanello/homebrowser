@@ -160,11 +160,14 @@ and deletes them under _Plugins_ on the relay.
   Reads are redacted like snapshots. A relay that is compromised can send these operations
   directly, without the runner: it gains nothing beyond what the agent tools already allow, which
   is why the checks live in the daemon and the sandbox is only a convenience.
-- **A run has its own tab and its hosts.** The first operation opens a tab (closed at the end; the
-  owner's tab is selected again). Navigation outside the declared hosts is refused, and so is any
+- **A run has its own tab and its hosts.** The first operation opens a tab, brought to the front
+  (a background tab is throttled: infinite feeds never load more, hovers time out), closed at the
+  end, and the owner's tab is selected again. A daemon announces `scripts` in its `hello`; an
+  older one gets a clear "update the daemon" instead of an unknown method. Navigation outside the declared hosts is refused, and so is any
   operation once the tab has left them.
 - **JSON APIs, read-only.** The daemon records the tab's fetch/XHR responses from the run's hosts;
-  scripts list them and read the JSON body (redacted). No headers, cookies or requests of their
+  scripts list them (`page.responses()`, to discover a site's API) and read the JSON body
+  (redacted). No headers, cookies or requests of their
   own (`page.request` would be authenticated requests that bypass the guard), and nothing from
   sign-in or token endpoints. Matching (globs, RegExp, predicates) happens in the sandbox, so no
   script-supplied regular expression ever runs in the daemon.

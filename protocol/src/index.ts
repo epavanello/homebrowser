@@ -293,8 +293,21 @@ export type RelayMessage =
  */
 export type FieldBox = { x: number; y: number; width: number; height: number };
 
+/**
+ * What a daemon can do beyond the base protocol, announced in `hello` (older daemons send none):
+ * `scripts` = `script.op` / `script.end` (plugins).
+ */
+export const DAEMON_FEATURES = ['scripts'] as const;
+export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
+
 export type DaemonMessage =
-	| { t: 'hello'; version: number; browser: string; state: BrowserState }
+	| {
+			t: 'hello';
+			version: number;
+			browser: string;
+			state: BrowserState;
+			features?: DaemonFeature[];
+	  }
 	| { t: 'fields'; tabId: string; fields: FieldBox[] }
 	| { t: 'result'; id: number; ok: true; result: unknown }
 	| { t: 'result'; id: number; ok: false; error: RpcError }

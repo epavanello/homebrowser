@@ -9,6 +9,7 @@ import { ORIGIN } from '$app/env/private';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { record } from '#lib/server/activity.ts';
+import { daemonFor } from '#lib/server/hub/index.ts';
 import { getActiveMachine, label, type Machine } from '#lib/server/machines.ts';
 import type { Outcome } from '#lib/server/plugins/executions.ts';
 import { assembleScript } from '#lib/server/plugins/page-lib.ts';
@@ -38,13 +39,13 @@ const failure = (value: string): CallToolResult => ({
 });
 
 /** The page API in a few lines: what an agent needs to write a script without docs */
-export const API_SUMMARY = `The script is the body of an async TypeScript function (await, then return a JSON value). It has \`input\` (the input object) and \`page\`, a Playwright Page (subset) on its own new tab:
+export const API_SUMMARY = `The script is the body of an async TypeScript function (await, then return a JSON value; return little while trying things, e.g. a slice). It has \`input\` and \`page\`, a Playwright Page (subset) on a tab of its own, brought to the front for the run and closed after it:
 - page.goto(url), goBack(), reload(), url(), title(), waitForTimeout(ms), waitForLoadState(), waitForSelector(sel)
 - locators: page.locator(css), getByRole(role, { name }), getByText, getByLabel, getByPlaceholder, getByTestId; then .first() .nth(i) .last() .filter({ hasText }) .all(); strings only, no RegExp
-- actions (strict: one element): click(), dblclick(), fill(text), pressSequentially(text), press(key), selectOption(v), check(), hover(); page.keyboard.press(key), page.mouse.wheel(dx, dy)
+- actions (strict: one element): click(), dblclick(), fill(text), pressSequentially(text), press(key), selectOption(v), check(), hover(), scrollIntoViewIfNeeded(); page.keyboard.press(key), page.mouse.wheel(dx, dy)
 - reads: count(), innerText(), textContent(), allInnerTexts(), getAttribute(name), isVisible(), ariaSnapshot()
-- JSON APIs: const r = await page.waitForResponse('**/api/path*'); const data = await r.json(); (glob, RegExp or (r) => boolean on r.url()/r.status(); responses are recorded from the start of the run, each returned once: scroll then wait again to paginate)
-Not available: evaluate, content, route, request, cookies, headers, frames, fetch, imports. Navigation is limited to the declared hosts. Actions that pay, buy, book, send or delete pause the run for the owner's approval (script_resume). Keep scripts deterministic (no Date.now()/Math.random() decisions) so a paused run can resume.`;
+- JSON APIs: const r = await page.waitForResponse('**/api/path*'); const data = await r.json(); (glob, RegExp or (r) => boolean on r.url()/r.status(); responses are recorded from the start of the run, each returned once: scroll, e.g. lastItem.scrollIntoViewIfNeeded(), then wait again to paginate). page.responses() lists what was recorded so far (url, method, status): use it to discover a site's API.
+Not available: evaluate, content, route, request, cookies, headers, frames, fetch, imports. Only fetch/XHR responses of the declared hosts are recorded, never sign-in or token endpoints. Navigation is limited to the declared hosts. Actions that pay, buy, book, send or delete pause the run for the owner's approval (script_resume). Keep scripts deterministic (no Date.now()/Math.random() decisions) so a paused run can resume.`;
 
 /** Plugin runs remember which plugin a paused execution belongs to */
 const holder = globalThis as typeof globalThis & {
@@ -144,7 +145,13 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				`No machine yet: the owner adds a machine at ${ORIGIN}/machines and starts its daemon.`
 			);
 		}
-		const result = await run(machine);
+		const status = daemonFor(machine.id).status;
+		const result =
+			status.online && !status.features.includes('scripts')
+				? failure(
+						`The daemon on ${machine.name} is too old for plugins and scripts. The owner updates it on that machine (git pull, then pnpm daemon:install); or use another machine (machine_list).`
+					)
+				: await run(machine);
 		const header = `Machine: ${label(machine)}\n`;
 		const [first, ...rest] = result.content;
 		return first?.type === 'text'
@@ -314,12 +321,26 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 				input: z
 					.record(z.string(), z.unknown())
 					.optional()
-					.describe('Value of `input` (default {})')
+					.describe('Value of `input` (default {})'),
+				inputSchema: z
+					.record(z.string(), z.unknown())
+					.optional()
+					.describe(
+						'JSON Schema of input, as you will save it: input is validated and typed from it (optional fields stay optional)'
+					)
 			}),
 			annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 		},
-		async ({ code, hosts, input }) =>
+		async ({ code, hosts, input, inputSchema }) =>
 			onMachine(async (machine) => {
+				let value: unknown = input ?? {};
+				let type: string | undefined;
+				if (inputSchema) {
+					const parsed = parseValue(inputSchema, value, 'The input');
+					if (!parsed.ok) return failure(parsed.error);
+					value = parsed.data;
+					type = schemaToType(inputSchema);
+				}
 				const outcome = await engine.start({
 					userId: ctx.userId,
 					machineId: machine.id,
@@ -327,7 +348,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 					clientName: ctx.clientName,
 					label: 'a script',
 					pluginId: null,
-					code: assembleScript(code, input ?? {}),
+					code: assembleScript(code, value, type),
 					hosts
 				});
 				const { result, error } = outcomeResult(outcome, null);

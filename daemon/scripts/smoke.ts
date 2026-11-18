@@ -579,13 +579,19 @@ async function pluginFlows(origin: string) {
 		code: [
 			`await page.goto('${origin}/feed.html');`,
 			"await page.waitForResponse('**/api/feed.json*');",
+			'const seen = (await page.responses()).map((r) => r.url);',
 			"try { await page.waitForResponse('**/oauth/**', { timeout: 2000 }); return 'leaked'; }",
-			"catch { return 'hidden'; }"
+			'catch { return { hidden: true, seen }; }'
 		].join('\n'),
 		hosts: [host]
 	});
-	assert(authHidden.text.includes('"hidden"'), `auth endpoints never recorded: ${authHidden.text}`);
-	step('responses of sign-in/token endpoints are never visible to scripts');
+	assert(
+		authHidden.text.includes('"hidden": true') &&
+			authHidden.text.includes('/api/feed.json?page=1') &&
+			!authHidden.text.includes('oauth'),
+		`auth endpoints never recorded, responses() lists the API calls: ${authHidden.text}`
+	);
+	step('page.responses() lists the API calls; sign-in/token endpoints are never visible');
 
 	const typeError = await callText('script_run', {
 		code: "const n: number = 'x';\nawait page.evaluate(() => 1);",

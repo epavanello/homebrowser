@@ -119,6 +119,11 @@ interface Page extends Locators {
 	 * once. Paginate by scrolling (page.mouse.wheel) and waiting for the next one.
 	 */
 	waitForResponse(urlOrPredicate: string | RegExp | ((response: Response) => boolean), options?: { timeout?: number }): Promise<Response>;
+	/**
+	 * Homebrowser addition (not in Playwright): every response recorded so far in this run (fetch
+	 * and XHR of the script's hosts), oldest first. Use it to discover the API a page calls.
+	 */
+	responses(): Promise<Array<{ url: string; method: string; status: number }>>;
 	keyboard: { press(key: string): Promise<void> };
 	mouse: { wheel(deltaX: number, deltaY: number): Promise<void> };
 }
@@ -285,6 +290,11 @@ const page = ((): Page => {
 				if (poll < polls) await fetchNew(poll === 0 ? 0 : 1000);
 			}
 			throw new Error('page.waitForResponse: Timeout ' + timeout + 'ms exceeded.');
+		},
+		responses: async () => {
+			let before = -1;
+			while (lastId !== before) { before = lastId; await fetchNew(0); }
+			return seen.map((entry) => ({ url: entry.url, method: entry.method, status: entry.status }));
 		},
 		keyboard: { press: async (key) => { await call({ op: 'press', key }); } },
 		mouse: { wheel: async (deltaX, deltaY) => { await call({ op: 'wheel', dx: deltaX, dy: deltaY }); } }

@@ -22,7 +22,10 @@ function listText(machines: Machine[], active: Machine | null): string {
 	}
 	const lines = machines.map((machine) => {
 		const status = daemonFor(machine.id).status;
-		const state = status.online ? `online, ${status.browser ?? 'browser'}` : 'offline';
+		const scripts = status.features.includes('scripts')
+			? ''
+			: ', daemon too old for plugins (update it)';
+		const state = status.online ? `online, ${status.browser ?? 'browser'}${scripts}` : 'offline';
 		return `- ${label(machine)}: ${state}${machine.id === active?.id ? ' [active]' : ''}`;
 	});
 	return [`Active machine: ${active ? label(active) : '(none)'}`, ``, `Machines:`, ...lines].join(

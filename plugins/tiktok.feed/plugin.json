@@ -1,0 +1,237 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "tiktok.feed",
+	"version": 1,
+	"draft": true,
+	"title": "Videos from your TikTok For You or Following feed",
+	"description": "Reads the owner's TikTok feed (needs the owner logged in to tiktok.com; read only: no likes, follows or comments) from TikTok's own item_list responses: For You or Following. Each video: author, description, time, duration, cover, music, plays/likes/comments/shares. Ads are skipped. Pages of a few videos load while scrolling, so larger counts take longer.",
+	"category": "social",
+	"tags": ["tiktok", "feed", "foryou", "videos"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#000000",
+	"hosts": ["tiktok.com", "tiktokcdn.com", "tiktokcdn-us.com", "ttwstatic.com"],
+	"prompts": [
+		"What's on my TikTok For You page right now?",
+		"Show me the latest videos from the people I follow on TikTok"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"properties": {
+			"feed": {
+				"type": "string",
+				"enum": ["foryou", "following"],
+				"default": "foryou"
+			},
+			"count": {
+				"type": "integer",
+				"description": "Videos to return",
+				"minimum": 1,
+				"maximum": 50,
+				"default": 10
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["feed", "returned", "videos"],
+		"properties": {
+			"feed": {
+				"type": "string"
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"skippedAds": {
+				"type": "integer"
+			},
+			"videos": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"url": {
+							"type": "string"
+						},
+						"description": {
+							"type": "string"
+						},
+						"createdAt": {
+							"type": ["string", "null"]
+						},
+						"kind": {
+							"type": "string",
+							"description": "video or photos"
+						},
+						"duration": {
+							"type": ["number", "null"],
+							"description": "Seconds"
+						},
+						"cover": {
+							"type": ["string", "null"],
+							"description": "Cover image"
+						},
+						"stats": {
+							"type": "object",
+							"properties": {
+								"plays": {
+									"type": ["number", "null"]
+								},
+								"likes": {
+									"type": ["number", "null"]
+								},
+								"comments": {
+									"type": ["number", "null"]
+								},
+								"shares": {
+									"type": ["number", "null"]
+								}
+							}
+						},
+						"author": {
+							"type": "object",
+							"properties": {
+								"username": {
+									"type": ["string", "null"]
+								},
+								"name": {
+									"type": ["string", "null"]
+								},
+								"avatar": {
+									"type": ["string", "null"]
+								},
+								"verified": {
+									"type": "boolean"
+								}
+							}
+						},
+						"music": {
+							"type": ["string", "null"]
+						}
+					},
+					"required": ["id", "url", "author", "description", "stats"]
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "List",
+		"items": "$.videos",
+		"empty": "No videos",
+		"item": {
+			"type": "Card",
+			"children": [
+				{
+					"type": "Header",
+					"title": "$.author.name",
+					"subtitle": "@{$.author.username}",
+					"image": "$.author.avatar",
+					"time": "$.createdAt",
+					"link": "$.url",
+					"profile": "https://www.tiktok.com/@{$.author.username}"
+				},
+				{
+					"type": "Images",
+					"src": "$.cover",
+					"size": "sm"
+				},
+				{
+					"type": "Text",
+					"value": "$.description"
+				},
+				{
+					"type": "Text",
+					"value": "$.music",
+					"tone": "muted"
+				},
+				{
+					"type": "Stats",
+					"items": [
+						{
+							"label": "Plays",
+							"value": "$.stats.plays",
+							"icon": "eye"
+						},
+						{
+							"label": "Likes",
+							"value": "$.stats.likes",
+							"icon": "heart"
+						},
+						{
+							"label": "Comments",
+							"value": "$.stats.comments",
+							"icon": "message"
+						},
+						{
+							"label": "Shares",
+							"value": "$.stats.shares",
+							"icon": "share"
+						}
+					]
+				}
+			]
+		}
+	},
+	"example": {
+		"input": {
+			"count": 2
+		},
+		"output": {
+			"feed": "foryou",
+			"returned": 2,
+			"skippedAds": 1,
+			"videos": [
+				{
+					"id": "7400000000000000001",
+					"url": "https://www.tiktok.com/@dancemoves.example/video/7400000000000000001",
+					"author": {
+						"username": "dancemoves.example",
+						"name": "Dani Moves",
+						"avatar": "media/avatar-dance.svg",
+						"verified": false
+					},
+					"description": "Step 4 is where everyone gives up. Don't. #tutorial",
+					"createdAt": "2026-11-18T12:00:00.000Z",
+					"kind": "video",
+					"duration": 34,
+					"cover": "media/cover-dance.svg",
+					"music": "original sound · Dani Moves",
+					"stats": {
+						"plays": 210000,
+						"likes": 18400,
+						"comments": 312,
+						"shares": 905
+					}
+				},
+				{
+					"id": "7400000000000000002",
+					"url": "https://www.tiktok.com/@chefkit.example/video/7400000000000000002",
+					"author": {
+						"username": "chefkit.example",
+						"name": "Chef Kit",
+						"avatar": "media/avatar-chef.svg",
+						"verified": true
+					},
+					"description": "Pasta in 60 seconds, no tricks, one pan.",
+					"createdAt": "2026-11-17T19:45:00.000Z",
+					"kind": "video",
+					"duration": 61,
+					"cover": "media/cover-pasta.svg",
+					"music": null,
+					"stats": {
+						"plays": 1200000,
+						"likes": 98000,
+						"comments": 1520,
+						"shares": 7300
+					}
+				}
+			]
+		}
+	}
+}

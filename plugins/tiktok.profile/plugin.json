@@ -1,0 +1,281 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "tiktok.profile",
+	"version": 1,
+	"draft": true,
+	"title": "A TikTok profile: bio, followers, likes and latest videos",
+	"description": "Reads one TikTok profile (TikTok asks the owner to be logged in to tiktok.com; read only): username, name, bio, picture, verification, followers/following/likes as TikTok shows them (\"1.2M\"), whether it is private, and its latest videos (description, time, pinned, duration, cover, plays/likes/comments/shares) from TikTok's own post list, or from the grid when that list is not available.",
+	"category": "social",
+	"tags": ["tiktok", "profile", "videos"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#000000",
+	"hosts": ["tiktok.com", "tiktokcdn.com", "tiktokcdn-us.com", "ttwstatic.com"],
+	"prompts": [
+		"Show me the TikTok profile of @someone and their latest videos",
+		"How many followers does this TikTok account have? <link>"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["username"],
+		"properties": {
+			"username": {
+				"type": "string",
+				"description": "@name, name or the profile link",
+				"minLength": 2,
+				"maxLength": 200
+			},
+			"count": {
+				"type": "integer",
+				"description": "Videos to return",
+				"minimum": 1,
+				"maximum": 50,
+				"default": 12
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["profile", "returned", "videos"],
+		"properties": {
+			"profile": {
+				"type": "object",
+				"properties": {
+					"username": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"bio": {
+						"type": ["string", "null"]
+					},
+					"avatar": {
+						"type": ["string", "null"]
+					},
+					"verified": {
+						"type": "boolean"
+					},
+					"followers": {
+						"type": ["string", "null"]
+					},
+					"following": {
+						"type": ["string", "null"]
+					},
+					"likes": {
+						"type": ["string", "null"]
+					},
+					"private": {
+						"type": "boolean"
+					}
+				},
+				"required": ["username", "url"]
+			},
+			"returned": {
+				"type": "integer"
+			},
+			"videos": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"url": {
+							"type": "string"
+						},
+						"description": {
+							"type": "string"
+						},
+						"createdAt": {
+							"type": ["string", "null"]
+						},
+						"kind": {
+							"type": "string",
+							"description": "video or photos"
+						},
+						"duration": {
+							"type": ["number", "null"],
+							"description": "Seconds"
+						},
+						"cover": {
+							"type": ["string", "null"],
+							"description": "Cover image"
+						},
+						"stats": {
+							"type": "object",
+							"properties": {
+								"plays": {
+									"type": ["number", "null"]
+								},
+								"likes": {
+									"type": ["number", "null"]
+								},
+								"comments": {
+									"type": ["number", "null"]
+								},
+								"shares": {
+									"type": ["number", "null"]
+								}
+							}
+						},
+						"pinned": {
+							"type": "boolean"
+						}
+					},
+					"required": ["id", "url", "description"]
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Stack",
+		"children": [
+			{
+				"type": "Card",
+				"children": [
+					{
+						"type": "Header",
+						"title": "$.profile.name",
+						"subtitle": "@{$.profile.username}",
+						"image": "$.profile.avatar",
+						"link": "$.profile.url",
+						"profile": "$.profile.url"
+					},
+					{
+						"type": "Text",
+						"value": "$.profile.bio"
+					},
+					{
+						"type": "Stats",
+						"items": [
+							{
+								"label": "Followers",
+								"value": "$.profile.followers",
+								"icon": "user"
+							},
+							{
+								"label": "Following",
+								"value": "$.profile.following",
+								"icon": "user"
+							},
+							{
+								"label": "Likes",
+								"value": "$.profile.likes",
+								"icon": "heart"
+							}
+						]
+					}
+				]
+			},
+			{
+				"type": "List",
+				"items": "$.videos",
+				"empty": "No videos",
+				"item": {
+					"type": "Card",
+					"children": [
+						{
+							"type": "Images",
+							"src": "$.cover",
+							"size": "sm"
+						},
+						{
+							"type": "Header",
+							"title": "$.description",
+							"time": "$.createdAt",
+							"link": "$.url"
+						},
+						{
+							"type": "Stats",
+							"items": [
+								{
+									"label": "Plays",
+									"value": "$.stats.plays",
+									"icon": "eye"
+								},
+								{
+									"label": "Likes",
+									"value": "$.stats.likes",
+									"icon": "heart"
+								},
+								{
+									"label": "Comments",
+									"value": "$.stats.comments",
+									"icon": "message"
+								},
+								{
+									"label": "Shares",
+									"value": "$.stats.shares",
+									"icon": "share"
+								}
+							]
+						}
+					]
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"username": "@chefkit.example",
+			"count": 2
+		},
+		"output": {
+			"profile": {
+				"username": "chefkit.example",
+				"url": "https://www.tiktok.com/@chefkit.example",
+				"name": "Chef Kit",
+				"bio": "One pan. One minute. Mostly.",
+				"avatar": "media/avatar-chef.svg",
+				"verified": true,
+				"followers": "1.2M",
+				"following": "88",
+				"likes": "24.6M",
+				"private": false
+			},
+			"returned": 2,
+			"videos": [
+				{
+					"id": "7400000000000000002",
+					"url": "https://www.tiktok.com/@chefkit.example/video/7400000000000000002",
+					"description": "Pasta in 60 seconds, no tricks, one pan.",
+					"createdAt": "2026-11-17T19:45:00.000Z",
+					"pinned": true,
+					"kind": "video",
+					"duration": 61,
+					"cover": "media/cover-pasta.svg",
+					"stats": {
+						"plays": 1200000,
+						"likes": 98000,
+						"comments": 1520,
+						"shares": 7300
+					}
+				},
+				{
+					"id": "7400000000000000003",
+					"url": "https://www.tiktok.com/@chefkit.example/video/7400000000000000003",
+					"description": "Knife skills you can learn tonight.",
+					"createdAt": "2026-11-15T17:10:00.000Z",
+					"pinned": false,
+					"kind": "video",
+					"duration": 48,
+					"cover": "media/cover-knife.svg",
+					"stats": {
+						"plays": 430000,
+						"likes": 31000,
+						"comments": 420,
+						"shares": 2100
+					}
+				}
+			]
+		}
+	}
+}

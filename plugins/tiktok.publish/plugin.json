@@ -1,0 +1,162 @@
+{
+	"$schema": "../plugin.schema.json",
+	"name": "tiktok.publish",
+	"version": 1,
+	"draft": true,
+	"title": "Post a video on TikTok with caption, visibility, interactions and disclosures",
+	"description": "ACTS: posts one video on the owner's TikTok account through TikTok Studio's web uploader (needs the owner logged in). The video is a public https URL the browser downloads. TikTok's posting contract (the one DevPost enforces for the Content Posting API) is checked before the uploader opens, with a message naming the problem: one MP4/MOV/WebM video, caption up to 2,200 characters, visibility chosen explicitly (everyone, friends, only_me: no default), comments/Duet/Stitch off unless allowed, commercial content disclosed as yourBrand, brandedContent or both, branded content never private, and musicUsageConsent (and brandedContentConsent for branded content) set to true only when the owner agreed to TikTok's policies. Optional AI-generated label. dryRun: true uploads and fills everything but does not post. Returns the video's link when TikTok reports it.",
+	"category": "social",
+	"tags": ["tiktok", "upload", "video", "publish"],
+	"author": {
+		"name": "Homebrowser",
+		"github": "epavanello"
+	},
+	"accent": "#000000",
+	"hosts": ["tiktok.com", "tiktokcdn.com", "tiktokcdn-us.com", "ttwstatic.com"],
+	"prompts": [
+		"Post this video on TikTok, visible to everyone, with the caption <text>: <url>",
+		"Upload <url> to TikTok as private (only me) to check it first"
+	],
+	"inputSchema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["video", "visibility", "musicUsageConsent"],
+		"properties": {
+			"video": {
+				"type": "string",
+				"description": "Public https URL of the video (.mp4, .mov, .webm)",
+				"pattern": "^https://",
+				"maxLength": 2000
+			},
+			"caption": {
+				"type": "string",
+				"description": "Up to 2,200 characters, hashtags included",
+				"maxLength": 2200
+			},
+			"visibility": {
+				"type": "string",
+				"description": "Who can watch it (no default: choose)",
+				"enum": ["everyone", "friends", "only_me"]
+			},
+			"allowComments": {
+				"type": "boolean",
+				"default": false
+			},
+			"allowDuet": {
+				"type": "boolean",
+				"default": false
+			},
+			"allowStitch": {
+				"type": "boolean",
+				"default": false
+			},
+			"disclose": {
+				"type": "boolean",
+				"description": "The video promotes a brand, product or service",
+				"default": false
+			},
+			"yourBrand": {
+				"type": "boolean",
+				"description": "Promotes the owner's own business (\"Promotional content\")",
+				"default": false
+			},
+			"brandedContent": {
+				"type": "boolean",
+				"description": "Paid partnership or third-party promotion (\"Paid partnership\"; not private)",
+				"default": false
+			},
+			"aiGenerated": {
+				"type": "boolean",
+				"description": "Label as AI-generated content",
+				"default": false
+			},
+			"musicUsageConsent": {
+				"type": "boolean",
+				"description": "The owner agreed to TikTok's Music Usage Confirmation: true only on their word"
+			},
+			"brandedContentConsent": {
+				"type": "boolean",
+				"description": "The owner agreed to TikTok's Branded Content Policy (required with brandedContent)"
+			},
+			"dryRun": {
+				"type": "boolean",
+				"description": "Upload and fill everything, but do not post",
+				"default": false
+			}
+		}
+	},
+	"outputSchema": {
+		"type": "object",
+		"required": ["status", "url", "id", "caption", "visibility"],
+		"properties": {
+			"status": {
+				"type": "string",
+				"enum": ["posted", "dry_run"]
+			},
+			"url": {
+				"type": ["string", "null"]
+			},
+			"id": {
+				"type": ["string", "null"]
+			},
+			"caption": {
+				"type": "string"
+			},
+			"visibility": {
+				"type": "string"
+			},
+			"notes": {
+				"type": "array",
+				"items": {
+					"type": "string"
+				}
+			}
+		}
+	},
+	"view": {
+		"type": "Card",
+		"children": [
+			{
+				"type": "Header",
+				"title": "TikTok video",
+				"subtitle": "{$.visibility} · {$.status}",
+				"link": "$.url"
+			},
+			{
+				"type": "Text",
+				"value": "$.caption"
+			},
+			{
+				"type": "Link",
+				"href": "$.url",
+				"label": "Open on TikTok"
+			},
+			{
+				"type": "List",
+				"items": "$.notes",
+				"item": {
+					"type": "Text",
+					"value": "$",
+					"tone": "muted"
+				}
+			}
+		]
+	},
+	"example": {
+		"input": {
+			"video": "https://cdn.example.com/pasta.mp4",
+			"caption": "Pasta in 60 seconds, no tricks, one pan. #recipe",
+			"visibility": "everyone",
+			"allowComments": true,
+			"musicUsageConsent": true
+		},
+		"output": {
+			"status": "posted",
+			"url": "https://www.tiktok.com/video/7400000000000000002",
+			"id": "7400000000000000002",
+			"caption": "Pasta in 60 seconds, no tricks, one pan. #recipe",
+			"visibility": "everyone",
+			"notes": []
+		}
+	}
+}

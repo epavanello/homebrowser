@@ -174,3 +174,16 @@ describe('youtube.upload', () => {
 		await accepts('youtube.upload', base);
 	});
 });
+
+describe('x.react, x.follow, x.delete', () => {
+	test('refuse what is not a post, a handle or an allowed action', async () => {
+		await refuses('x.react', { url: 'https://x.com/someone', action: 'like' }, /not an X post/);
+		await refuses('x.react', { url: '1850000000000000010', action: 'quote' }, /action must be/);
+		await accepts('x.react', { url: 'https://x.com/a/status/1850000000000000010', action: 'like' });
+		await refuses('x.follow', { handle: 'not a handle!', action: 'follow' }, /not an X handle/);
+		await refuses('x.follow', { handle: '@someone', action: 'block' }, /follow or unfollow/);
+		await accepts('x.follow', { handle: 'https://x.com/someone', action: 'unfollow' });
+		await refuses('x.delete', { url: 'https://x.com/someone' }, /not an X post/);
+		await accepts('x.delete', { url: '1850000000000000010', dryRun: true });
+	});
+});

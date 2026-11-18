@@ -1,0 +1,106 @@
+{
+  "$schema": "../plugin.schema.json",
+  "name": "x.delete",
+  "version": 1,
+  "title": "Delete one of your own X posts or replies",
+  "description": "ACTS, irreversibly: deletes one post or reply of the owner on X with X's own menu (Delete, then confirm) and waits for X to confirm. Refuses posts by other accounts. Use it only after the owner said yes to deleting that post. dryRun: true checks that the post exists and is the owner's, and returns it, clicking nothing. Needs the owner logged in to x.com (otherwise it fails saying so).",
+  "category": "social",
+  "tags": ["x", "twitter", "delete"],
+  "author": {
+    "name": "Homebrowser",
+    "github": "epavanello"
+  },
+  "accent": "#0f1419",
+  "hosts": ["x.com", "twimg.com"],
+  "prompts": ["Delete my last reply on X", "Remove this post of mine from X"],
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300,
+        "description": "Post link (https://x.com/name/status/123…) or id"
+      },
+      "dryRun": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "required": ["url"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "deleted": {
+        "type": "boolean"
+      },
+      "dryRun": {
+        "type": "boolean"
+      },
+      "post": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["id", "url", "text"]
+      }
+    },
+    "required": ["deleted", "dryRun", "post"]
+  },
+  "view": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Header",
+        "title": "Deleted post",
+        "subtitle": "$.post.createdAt",
+        "link": "$.post.url"
+      },
+      {
+        "type": "Text",
+        "value": "$.post.text"
+      },
+      {
+        "type": "Fields",
+        "items": [
+          {
+            "label": "Deleted",
+            "value": "$.deleted"
+          },
+          {
+            "label": "Dry run",
+            "value": "$.dryRun"
+          }
+        ]
+      }
+    ]
+  },
+  "example": {
+    "input": {
+      "url": "https://x.com/maraquinn/status/1850000000000000015"
+    },
+    "output": {
+      "deleted": true,
+      "dryRun": false,
+      "post": {
+        "id": "1850000000000000015",
+        "url": "https://x.com/maraquinn/status/1850000000000000015",
+        "text": "Testing a new camera strap, ignore me.",
+        "createdAt": "2026-11-18T15:12:00.000Z"
+      }
+    }
+  }
+}

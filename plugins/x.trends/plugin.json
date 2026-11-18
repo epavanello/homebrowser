@@ -1,0 +1,132 @@
+{
+  "$schema": "../plugin.schema.json",
+  "name": "x.trends",
+  "version": 1,
+  "title": "What is trending on X for you: Explore tabs as a ranked list",
+  "description": "Reads the trends of an X Explore tab (trending, for you, news, sports, entertainment) from X's own ExplorePage / GenericTimelineById responses: rank, name, context (\"Technology · Trending\") and post count when X shows it, with a search link. Trends follow the owner's country and interests as X sets them. Pair it with x.search to read the posts of a trend. Read only. Needs the owner logged in to x.com (otherwise it fails saying so).",
+  "category": "social",
+  "tags": ["x", "twitter", "trends", "explore", "news"],
+  "author": {
+    "name": "Homebrowser",
+    "github": "epavanello"
+  },
+  "accent": "#0f1419",
+  "hosts": ["x.com", "twimg.com"],
+  "prompts": [
+    "What is trending on X right now?",
+    "Any tech trends on X I could post about today?"
+  ],
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "tab": {
+        "type": "string",
+        "enum": ["for_you", "trending", "news", "sports", "entertainment"],
+        "default": "trending"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60,
+        "default": 30
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "tab": {
+        "type": "string"
+      },
+      "returned": {
+        "type": "integer"
+      },
+      "trends": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/trend"
+        }
+      }
+    },
+    "required": ["tab", "returned", "trends"],
+    "$defs": {
+      "trend": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "context": {
+            "type": ["string", "null"]
+          },
+          "posts": {
+            "type": ["string", "null"]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": ["rank", "name", "url"]
+      }
+    }
+  },
+  "view": {
+    "type": "Table",
+    "rows": "$.trends",
+    "columns": [
+      {
+        "label": "#",
+        "value": "$.rank"
+      },
+      {
+        "label": "Trend",
+        "value": "$.name"
+      },
+      {
+        "label": "Context",
+        "value": "$.context"
+      },
+      {
+        "label": "Posts",
+        "value": "$.posts"
+      }
+    ]
+  },
+  "example": {
+    "input": {
+      "tab": "trending",
+      "count": 3
+    },
+    "output": {
+      "tab": "trending",
+      "returned": 3,
+      "trends": [
+        {
+          "rank": 1,
+          "name": "#OrbitLaunch",
+          "context": "Technology · Trending",
+          "posts": "12.4K posts",
+          "url": "https://x.com/search?q=%23OrbitLaunch&src=trend_click"
+        },
+        {
+          "rank": 2,
+          "name": "Ridge Trail",
+          "context": "Trending in Travel",
+          "posts": null,
+          "url": "https://x.com/search?q=%22Ridge%20Trail%22&src=trend_click"
+        },
+        {
+          "rank": 3,
+          "name": "Offline sync",
+          "context": "Technology · Trending",
+          "posts": "3,120 posts",
+          "url": "https://x.com/search?q=%22Offline%20sync%22&src=trend_click"
+        }
+      ]
+    }
+  }
+}

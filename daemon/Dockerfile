@@ -11,6 +11,20 @@ COPY daemon/package.json daemon/
 COPY relay/package.json relay/
 RUN corepack enable && pnpm install --frozen-lockfile --prod --filter daemon...
 
+# The code version (commit and date), baked into daemon/version.json: the image has no git. From
+# the build context's .git when there is one (the wildcard copies it only if present), else the
+# SOURCE_COMMIT / SOURCE_COMMIT_DATE build args. Git stays in this stage.
+FROM node:24-bookworm-slim AS version
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+ARG SOURCE_COMMIT=
+ARG SOURCE_COMMIT_DATE=
+COPY package.json .gi[t] /tmp/gitdir/
+RUN found="$(git --git-dir=/tmp/gitdir log -1 --format='%H %cI' 2>/dev/null || true)"; \
+	commit="${found%% *}"; date="${found#* }"; \
+	[ -n "$found" ] || { commit="$SOURCE_COMMIT"; date="$SOURCE_COMMIT_DATE"; }; \
+	node -e 'const [commit, date] = process.argv.slice(1); require("fs").writeFileSync("/version.json", JSON.stringify({ commit: commit || null, date: date || null }) + "\n")' "$commit" "$date" \
+	&& cat /version.json
+
 FROM node:24-bookworm-slim AS runtime
 # Browser, virtual display, fonts (emoji and CJK too: pages render like on a desktop)
 RUN apt-get update \
@@ -40,6 +54,7 @@ COPY --from=deps /app/protocol ./protocol
 COPY protocol/src ./protocol/src
 COPY daemon/package.json ./daemon/package.json
 COPY daemon/src ./daemon/src
+COPY --from=version /version.json ./daemon/version.json
 RUN mkdir -p /data && chown node:node /data
 USER node
 WORKDIR /app/daemon

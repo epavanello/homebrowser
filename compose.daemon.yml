@@ -11,7 +11,13 @@
 
 services:
   daemon:
-    build: { context: ., dockerfile: daemon/Dockerfile }
+    build:
+      context: .
+      dockerfile: daemon/Dockerfile
+      # The code version shown in the relay comes from .git; these are the fallback without it
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+        SOURCE_COMMIT_DATE: ${SOURCE_COMMIT_DATE:-}
     pull_policy: build
     restart: unless-stopped
     environment:

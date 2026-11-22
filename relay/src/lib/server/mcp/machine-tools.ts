@@ -7,6 +7,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { daemonFor } from '#lib/server/hub/index.ts';
 import { getActiveMachine, label, listMachines, type Machine } from '#lib/server/machines.ts';
+import { machineState, relayVersionText } from '#lib/server/version.ts';
 import type { McpRequestContext } from './endpoint.ts';
 import { applySwitch } from './switch.ts';
 
@@ -17,20 +18,21 @@ const failure = (value: string): CallToolResult => ({
 });
 
 function listText(machines: Machine[], active: Machine | null): string {
+	const relay = `Relay: ${relayVersionText()}`;
 	if (machines.length === 0) {
-		return `No machines yet. The owner adds one at ${ORIGIN}/machines and starts its daemon.`;
+		return `${relay}\nNo machines yet. The owner adds one at ${ORIGIN}/machines and starts its daemon.`;
 	}
 	const lines = machines.map((machine) => {
-		const status = daemonFor(machine.id).status;
-		const scripts = status.features.includes('scripts')
-			? ''
-			: ', daemon too old for plugins (update it)';
-		const state = status.online ? `online, ${status.browser ?? 'browser'}${scripts}` : 'offline';
+		const state = machineState(daemonFor(machine.id).status);
 		return `- ${label(machine)}: ${state}${machine.id === active?.id ? ' [active]' : ''}`;
 	});
-	return [`Active machine: ${active ? label(active) : '(none)'}`, ``, `Machines:`, ...lines].join(
-		'\n'
-	);
+	return [
+		relay,
+		`Active machine: ${active ? label(active) : '(none)'}`,
+		``,
+		`Machines:`,
+		...lines
+	].join('\n');
 }
 
 export function registerMachineTools(server: McpServer, ctx: McpRequestContext): void {
@@ -39,7 +41,7 @@ export function registerMachineTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'List machines',
 			description:
-				"List the user's machines (each runs one browser) with their status, and show which one this client drives. Every browser_* tool works on the active machine.",
+				"List the user's machines (each runs one browser) with their status and daemon version (compared with the relay's), and show which one this client drives. Every browser_* tool works on the active machine.",
 			inputSchema: z.object({}),
 			annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
 		},

@@ -13,9 +13,11 @@ import { auth } from '#lib/server/auth.ts';
 import '#lib/server/hub/index.ts';
 import { isBearerOnlyPath, isCrossSiteFormRequest, securityHeaders } from '#lib/server/security.ts';
 import { isIndexable } from '#lib/server/seo.ts';
+import { relayVersionText } from '#lib/server/version.ts';
 
 export const init: ServerInit = () => {
 	if (building) return;
+	console.log(`[relay] code ${relayVersionText()}`);
 	void pruneActivity().catch(() => {});
 	setInterval(() => void pruneActivity().catch(() => {}), 24 * 60 * 60_000).unref();
 };

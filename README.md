@@ -97,7 +97,9 @@ Two parts in one repo:
    ```
 
    With `DAEMON_MODE=native` (default) this installs a systemd user service on Linux or a
-   LaunchAgent on macOS. With `DAEMON_MODE=docker` it starts `compose.daemon.yml`.
+   LaunchAgent on macOS. With `DAEMON_MODE=docker` it starts `compose.daemon.yml`. To update
+   later: `git pull && pnpm install && pnpm daemon:install` (it restarts the daemon); _Machines_
+   and `machine_list` show whether each daemon runs the same commit as the relay.
 
 5. **Connect a client**: in Claude, Settings → Connectors → Add custom connector →
    `https://<relay>/mcp`. In Claude Code:

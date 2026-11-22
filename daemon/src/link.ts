@@ -7,6 +7,7 @@ import {
 	DAEMON_FEATURES,
 	PROTOCOL_VERSION,
 	type BrowserState,
+	type CodeVersion,
 	type DaemonMessage,
 	type MethodName,
 	type RelayMessage
@@ -28,11 +29,13 @@ export class RelayLink {
 	#watchdog: NodeJS.Timeout | null = null;
 
 	#scripts: Scripts;
+	#code: CodeVersion;
 
-	constructor(browser: HomeBrowser, agent: Agent, scripts: Scripts) {
+	constructor(browser: HomeBrowser, agent: Agent, scripts: Scripts, code: CodeVersion) {
 		this.#browser = browser;
 		this.#agent = agent;
 		this.#scripts = scripts;
+		this.#code = code;
 		this.#live = new LiveView(
 			browser,
 			(frame) => {
@@ -72,7 +75,8 @@ export class RelayLink {
 				version: PROTOCOL_VERSION,
 				browser: this.#browser.version,
 				state,
-				features: [...DAEMON_FEATURES]
+				features: [...DAEMON_FEATURES],
+				code: this.#code
 			});
 		});
 		socket.on('ping', () => this.#armWatchdog());

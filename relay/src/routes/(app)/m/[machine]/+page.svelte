@@ -71,6 +71,8 @@
 				items={[
 					{ label: 'Identifier', value: machine.slug, type: 'mono' },
 					{ label: 'Browser', value: machine.browser },
+					{ label: 'Daemon', value: machine.daemon?.text },
+					{ label: 'Relay', value: machine.relayVersion, type: 'mono' },
 					{ label: 'Connected', value: machine.connectedAt, type: 'datetime' },
 					{ label: 'Last seen', value: machine.lastConnectedAt, type: 'datetime' },
 					{

@@ -5,6 +5,7 @@
 		ActivityList,
 		Boundary,
 		Callout,
+		CodeVersion,
 		ConnectSteps,
 		FormField,
 		MachineCard,
@@ -87,6 +88,7 @@
 						slug={machine.slug}
 						online={machine.online}
 						browser={machine.browser}
+						daemon={machine.daemon}
 						lastConnectedAt={machine.lastConnectedAt}
 						tabs={machine.tabs}
 						waiting={machine.approvals.length + (machine.handoff ? 1 : 0)}
@@ -95,6 +97,7 @@
 					/>
 				{/each}
 			</div>
+			<CodeVersion label="Relay" version={overview.relayVersion} />
 		{/if}
 
 		<Section

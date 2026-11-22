@@ -1,6 +1,7 @@
 import { ORIGIN } from '$app/env/private';
 import { command, form, query } from '$app/server';
 import { error } from '@sveltejs/kit';
+import type { CodeVersion } from 'protocol';
 import { z } from 'zod';
 import { recentActivity } from '#lib/server/activity.ts';
 import { pendingApprovals } from '#lib/server/approvals.ts';
@@ -16,9 +17,18 @@ import {
 	rotateToken,
 	type Machine
 } from '#lib/server/machines.ts';
+import { compareVersions, formatVersion, relayVersionText } from '#lib/server/version.ts';
 import { nextChange } from '#lib/server/watch.ts';
 
 const name = z.string().trim().min(1, { error: 'Give the machine a name.' }).max(60);
+
+/** `9e58494 (2026-11-22 17:30 UTC)` and how it compares with the relay's code */
+function daemonVersion(code: CodeVersion | null) {
+	const version = formatVersion(code);
+	const comparison = compareVersions(code);
+	const text = comparison.text === version ? version : `${version} · ${comparison.text}`;
+	return { version, comparison, text };
+}
 
 async function summary(machine: Machine) {
 	const status = daemonFor(machine.id).status;
@@ -35,6 +45,8 @@ async function summary(machine: Machine) {
 		lastConnectedAt: machine.lastConnectedAt,
 		online: status.online,
 		browser: status.browser ?? machine.browser,
+		/** The connected daemon's code and how it compares with the relay's (owner pages only) */
+		daemon: status.online ? daemonVersion(status.code) : null,
 		connectedAt: status.connectedAt ? new Date(status.connectedAt) : null,
 		tabs: status.state?.tabs ?? [],
 		viewers: viewers.count(machine.id),
@@ -51,6 +63,7 @@ export const watchMachines = query.live(async function* () {
 		yield {
 			mcpUrl: `${ORIGIN}/mcp`,
 			relayUrl: ORIGIN,
+			relayVersion: relayVersionText(),
 			machines: await Promise.all(machines.map(summary)),
 			activity: await recentActivity(user.id, 8)
 		};
@@ -63,7 +76,7 @@ export const watchMachine = query.live(z.string().max(60), async function* (slug
 	while (true) {
 		const machine = await getMachine(user.id, slug);
 		if (!machine) error(404, 'Machine not found.', { code: 'NOT_FOUND' });
-		yield { ...(await summary(machine)), relayUrl: ORIGIN };
+		yield { ...(await summary(machine)), relayUrl: ORIGIN, relayVersion: relayVersionText() };
 		await nextChange();
 	}
 });

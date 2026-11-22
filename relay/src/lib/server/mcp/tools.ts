@@ -17,6 +17,7 @@ import { openHandoff, waitForHandoff } from '#lib/server/handoffs.ts';
 import { daemonFor, DaemonError, issueGrant } from '#lib/server/hub/index.ts';
 import type { DaemonLink } from '#lib/server/hub/daemon.ts';
 import { getActiveMachine, label, type Machine } from '#lib/server/machines.ts';
+import { versionNote } from '#lib/server/version.ts';
 import { LIVE_APP_URI } from './app.ts';
 import type { McpRequestContext } from './endpoint.ts';
 
@@ -140,7 +141,7 @@ async function actResultToTool(
 function tooOld(machine: Machine, daemon: DaemonLink): CallToolResult | null {
 	if (!daemon.status.online || daemon.status.features.includes('view')) return null;
 	return failure(
-		`The daemon on ${machine.name} is too old for this relay (it has no page views). The owner updates it on that machine (git pull, then pnpm daemon:install); or use another machine (machine_list).`
+		`The daemon on ${machine.name} is too old for this relay (it has no page views).${versionNote(daemon.status.code)} The owner updates it on that machine (git pull, pnpm install, then pnpm daemon:install); or use another machine (machine_list).`
 	);
 }
 

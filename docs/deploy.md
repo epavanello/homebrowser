@@ -96,8 +96,9 @@ pnpm daemon:logs                     # "[link] connected to wss://…/daemon"
 - **Profile** (cookies, logins): `~/.local/share/homebrowser/profile` on Linux,
   `~/Library/Application Support/homebrowser/profile` on macOS. No saved passwords or cards, no
   downloads. `pnpm daemon:uninstall` keeps it.
-- **Update**: `git pull && pnpm install`, then restart the service
-  (`systemctl --user restart homebrowser-daemon` on Linux).
+- **Update**: `git pull && pnpm install && pnpm daemon:install`. The installer restarts a running
+  service, so the new code takes effect at once. Check it in the relay (see
+  [Versions](#versions)).
 - **More isolation**: create a dedicated user (`sudo adduser --disabled-password homebrowser`),
   clone the repo as that user, run `pnpm daemon:install` from there, and enable linger for that
   user. The browser then cannot see your files.
@@ -111,7 +112,8 @@ pnpm daemon:install   # runs: docker compose -f compose.daemon.yml --env-file da
 ```
 
 Stronger isolation and managed Chrome policies, at the cost of a ~1.2 GB image and a slow build
-on small machines. The profile lives in the `browser-data` volume. Remove a native service first
+on small machines. To update: `git pull`, then `pnpm daemon:install` again (it rebuilds and
+recreates the container). The profile lives in the `browser-data` volume. Remove a native service first
 (`pnpm daemon:uninstall` with `DAEMON_MODE=native`): the installer refuses to run both.
 
 ### `.env` options (both modes)
@@ -127,6 +129,30 @@ on small machines. The profile lives in the `browser-data` volume. Remove a nati
 | `BROWSER_PATH`                               | Chrome, then Chromium in standard paths | A browser in a non-standard location                     |
 | `START_XVFB`                                 | on (Linux only)                         | `false` shows the browser on the desktop display         |
 | `FRAME_QUALITY`                              | `70`                                    | JPEG quality of the live view                            |
+
+### Versions
+
+The relay shows which code each side runs, so you can tell whether a daemon is behind after an
+update: the relay's commit and date, and each online daemon's, with a comparison (`up to date`,
+`older than the relay by 2d`, `newer than the relay`, `modified locally` for local edits,
+`unknown` for daemons older than this feature). It is on the _Machines_ page, on each machine's
+page and in the `machine_list` tool, never on public pages or `/health`:
+
+```
+Relay: 9e58494 (2026-11-22 17:30 UTC)
+Active machine: Raspberry PI (raspberry-pi)
+
+Machines:
+- Raspberry PI (raspberry-pi): online, daemon 1a2b3c4 (2026-11-20 09:12 UTC), older than the relay by 2d, Chrome 153.0.8010.36 [active]
+```
+
+- **Native daemon**: `git` in its checkout at startup (`[daemon] code …` in `pnpm daemon:logs`).
+- **Docker daemon and relay**: baked in at build time from the build context's `.git` (a
+  `git clone`, as Coolify and `docker compose` use, has one); git is not in the final image.
+  Without `.git`, from the `SOURCE_COMMIT` / `SOURCE_COMMIT_DATE` build args (environment
+  variables of `docker compose`), else `unknown`. On Coolify, if the relay shows `unknown`,
+  enable _Include Source Commit in Build_ in the resource's advanced settings so that it passes
+  `SOURCE_COMMIT` (the commit only: daemons then compare by hash, without a date gap).
 
 ## 3. Connecting clients
 

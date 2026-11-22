@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { record } from '#lib/server/activity.ts';
 import { daemonFor } from '#lib/server/hub/index.ts';
 import { getActiveMachine, label, type Machine } from '#lib/server/machines.ts';
+import { versionNote } from '#lib/server/version.ts';
 import type { Outcome } from '#lib/server/plugins/executions.ts';
 import { assembleScript } from '#lib/server/plugins/page-lib.ts';
 import { parseValue, schemaToType, type JsonSchema } from '#lib/server/plugins/schemas.ts';
@@ -158,7 +159,7 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 		const result =
 			status.online && !status.features.includes('scripts')
 				? failure(
-						`The daemon on ${machine.name} is too old for plugins and scripts. The owner updates it on that machine (git pull, then pnpm daemon:install); or use another machine (machine_list).`
+						`The daemon on ${machine.name} is too old for plugins and scripts.${versionNote(status.code)} The owner updates it on that machine (git pull, pnpm install, then pnpm daemon:install); or use another machine (machine_list).`
 					)
 				: await run(machine);
 		const header = `Machine: ${label(machine)}\n`;

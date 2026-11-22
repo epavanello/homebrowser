@@ -318,6 +318,19 @@ export type FieldBox = { x: number; y: number; width: number; height: number };
 export const DAEMON_FEATURES = ['scripts', 'view'] as const;
 export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
 
+/**
+ * Which code a program runs: the git commit it was started or built from, so the owner can tell
+ * whether a daemon is behind the relay. Nulls when it could not be found out.
+ */
+export type CodeVersion = {
+	/** Full commit hash */
+	commit: string | null;
+	/** Commit date, ISO 8601 (`git log -1 --format=%cI`) */
+	date: string | null;
+	/** Tracked files differ from the commit (a local edit); null when unknown */
+	dirty: boolean | null;
+};
+
 export type DaemonMessage =
 	| {
 			t: 'hello';
@@ -325,6 +338,8 @@ export type DaemonMessage =
 			browser: string;
 			state: BrowserState;
 			features?: DaemonFeature[];
+			/** The daemon's code version (older daemons send none) */
+			code?: CodeVersion;
 	  }
 	| { t: 'fields'; tabId: string; fields: FieldBox[] }
 	| { t: 'result'; id: number; ok: true; result: unknown }

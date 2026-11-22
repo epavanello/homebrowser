@@ -106,9 +106,10 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
 - A `machine` table per user (name, slug, token hash) and `mcp_active_machine`, which maps
   (user, OAuth client) to a machine. Each MCP client has its own active machine.
 - OAuth consent asks which machine the client starts on. `machine_list` shows the machines with
-  their status; `machine_switch` changes the active one. **The tool call itself is the
-  confirmation**: the client (or an MCP gateway in front of it) asks the user before running it.
-  There is no second approval and no elicitation. Every switch is logged.
+  their status and code version (the daemon's commit next to the relay's, see
+  [deploy](deploy.md#versions)); `machine_switch` changes the active one. **The tool call
+  itself is the confirmation**: the client (or an MCP gateway in front of it) asks the user
+  before running it. There is no second approval and no elicitation. Every switch is logged.
 - Every tool result starts with `Machine: <name> (<slug>)`, so the agent always knows which
   browser it is driving. Approvals, handoffs, the live view and human control are per machine.
 - Payment and purchase approvals do not depend on the client: the daemon's guard decides and you

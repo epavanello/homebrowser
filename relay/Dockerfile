@@ -3,6 +3,8 @@
 #   docker build -f relay/Dockerfile -t homebrowser-relay .
 
 FROM node:24-bookworm-slim AS build
+# git reads the code version at build time; it stays in this stage (not in the runtime image)
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV CI=true PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -14,7 +16,13 @@ COPY protocol protocol
 # Community plugins are bundled into the server at build time
 COPY plugins plugins
 COPY relay relay
-RUN pnpm --filter relay build
+# The code version shown to the owner (vite.config.ts bakes it into the server): from the build
+# context's .git when there is one (the wildcard copies it only if present, into /tmp/gitdir),
+# else the SOURCE_COMMIT / SOURCE_COMMIT_DATE build args, else "unknown"
+ARG SOURCE_COMMIT=
+ARG SOURCE_COMMIT_DATE=
+COPY package.json .gi[t] /tmp/gitdir/
+RUN GIT_DIR=/tmp/gitdir pnpm --filter relay build
 
 # Production dependencies only (externals of the server bundle: libSQL, ws, …)
 FROM node:24-bookworm-slim AS deps

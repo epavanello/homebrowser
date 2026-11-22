@@ -5,6 +5,7 @@ node_modules
 /relay/build
 /relay/src/lib/server/mcp/app.generated.html
 /daemon/dist
+/daemon/version.json
 
 # OS
 .DS_Store

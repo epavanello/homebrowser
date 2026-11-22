@@ -8,6 +8,7 @@ import {
 	PROTOCOL_VERSION,
 	RPC_TIMEOUT_MS,
 	type BrowserState,
+	type CodeVersion,
 	type DaemonMessage,
 	type ErrorCode,
 	type FieldBox,
@@ -16,6 +17,7 @@ import {
 	type Methods,
 	type RelayMessage
 } from 'protocol';
+import { readCodeVersion } from '#lib/server/version.ts';
 
 export class DaemonError extends Error {
 	readonly code: ErrorCode;
@@ -36,6 +38,8 @@ export type DaemonStatus = {
 	browser: string | null;
 	/** What the connected daemon supports beyond the base protocol (`scripts`) */
 	features: string[];
+	/** The daemon's code version; null for daemons that do not report it (older ones) */
+	code: CodeVersion | null;
 	connectedAt: number | null;
 	state: BrowserState | null;
 };
@@ -50,6 +54,7 @@ export class DaemonLink {
 		online: false,
 		browser: null,
 		features: [],
+		code: null,
 		connectedAt: null,
 		state: null
 	};
@@ -102,6 +107,7 @@ export class DaemonLink {
 				online: false,
 				browser: null,
 				features: [],
+				code: null,
 				connectedAt: null,
 				state: null
 			});
@@ -118,6 +124,7 @@ export class DaemonLink {
 					online: true,
 					browser: message.browser,
 					features: Array.isArray(message.features) ? message.features.map(String) : [],
+					code: readCodeVersion(message.code),
 					connectedAt: Date.now(),
 					state: message.state
 				});

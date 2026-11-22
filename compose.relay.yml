@@ -14,7 +14,14 @@
 
 services:
   relay:
-    build: { context: ., dockerfile: relay/Dockerfile }
+    build:
+      context: .
+      dockerfile: relay/Dockerfile
+      # The relay's code version is read from .git at build time; without it, from these
+      # (Coolify sets SOURCE_COMMIT with "Include Source Commit in Build")
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+        SOURCE_COMMIT_DATE: ${SOURCE_COMMIT_DATE:-}
     pull_policy: build
     restart: unless-stopped
     environment:

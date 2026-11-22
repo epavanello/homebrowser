@@ -113,7 +113,9 @@ WantedBy=default.target
 `
 	);
 	run('systemctl', ['--user', 'daemon-reload']);
-	run('systemctl', ['--user', 'enable', '--now', `${NAME}.service`]);
+	run('systemctl', ['--user', 'enable', `${NAME}.service`]);
+	// `enable --now` leaves an already running daemon on the old code: restart picks up the update
+	run('systemctl', ['--user', 'restart', `${NAME}.service`]);
 	const linger =
 		spawnSync('loginctl', [
 			'show-user',

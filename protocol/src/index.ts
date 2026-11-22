@@ -147,6 +147,43 @@ export type ScreenshotResult = {
 	marks?: number;
 };
 
+// ─── Inspecting an element (plugin authoring) ───────────────────────────────────────────────
+
+/** A Playwright locator suggested for an element, checked on the page as it is now */
+export type InspectLocator = {
+	/** Script code, e.g. `page.getByRole('button', { name: 'Search', exact: true })` */
+	code: string;
+	/** How many elements it matches now (1: unique) */
+	count: number;
+	/** Which match is the element, from 0: `.nth(index)` when it is not unique */
+	index: number;
+};
+
+/** One element of the page view, read-only, for writing plugins and scripts (`inspect`) */
+export type ElementInspect = {
+	ref: string;
+	tag: string;
+	/** Explicit or implicit ARIA role ('' when none) */
+	role: string;
+	/** Accessible name, roughly as getByRole sees it */
+	name: string;
+	/** id, test ids, name, type, href, aria-*, … (secrets redacted, long values cut) */
+	attributes: Record<string, string>;
+	/** Classes that look stable (hashed and utility-looking ones left out) */
+	classes: string[];
+	/** CSS px on its frame's viewport; null when it has no box */
+	box: { x: number; y: number; width: number; height: number } | null;
+	visible: boolean;
+	/** What is drawn over its centre, when that is something else */
+	coveredBy: string | null;
+	/** Host of the iframe it is in; null in the page itself (scripts cannot reach into frames) */
+	frame: string | null;
+	/** Most preferred first: test id, role and name, label, placeholder, text, CSS */
+	locators: InspectLocator[];
+	/** The repeated item it is inside (a card in a list), to loop over in a plugin */
+	item: (InspectLocator & { tag: string }) | null;
+};
+
 // ─── Agent view (the owner's debug panel on the live page) ──────────────────────────────────
 
 /**
@@ -283,6 +320,8 @@ export type Methods = {
 	};
 	/** The element at a point of the frame (0..1) */
 	'debug.inspect': { params: { tabId?: string; x: number; y: number }; result: DebugInspect };
+	/** One element of the page view by ref (feature `inspect`): attributes and checked locators */
+	inspect: { params: { tabId?: string; ref: string }; result: ElementInspect };
 };
 
 export type MethodName = keyof Methods;
@@ -372,9 +411,9 @@ export type FieldBox = { x: number; y: number; width: number; height: number };
  * What a daemon can do beyond the base protocol, announced in `hello` (older daemons send none):
  * `scripts` = `script.op` / `script.end` (plugins); `view` = page views (`PageView`, `read`
  * with `page` / `find`) instead of accessibility snapshots; `debug` = the agent view on the
- * live page (`debug.*`).
+ * live page (`debug.*`); `inspect` = `inspect` (an element's attributes and locators).
  */
-export const DAEMON_FEATURES = ['scripts', 'view', 'debug'] as const;
+export const DAEMON_FEATURES = ['scripts', 'view', 'debug', 'inspect'] as const;
 export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
 
 /**

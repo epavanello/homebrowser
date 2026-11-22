@@ -44,10 +44,11 @@ Two parts in one repo:
 - **Several machines per account.** Each machine has its own daemon token, shown once. An MCP
   client starts on the machine chosen at OAuth consent; `machine_list` lists machines and
   `machine_switch` changes the active one.
-- **13 browser tools**: `browser_navigate`, `browser_snapshot` (the page view: only what is
+- **14 browser tools**: `browser_navigate`, `browser_snapshot` (the page view: only what is
   rendered on screen, as short markdown with refs like `[button "Search" e12]`), `browser_click`,
   `browser_type`, `browser_select`, `browser_press`, `browser_scroll`, `browser_wait`,
   `browser_read` (the next screens of a long page, or a search through it), `browser_screenshot`,
+  `browser_inspect` (an element's attributes and checked Playwright locators, to write plugins),
   `browser_tabs`, `browser_handoff`, `browser_approval`, `browser_live`. Every action returns the
   updated view. Tabs left idle for 30 minutes are closed (at most 8 open).
 - **Plugins**: saved scripts that do a whole task on a site (read a feed, search, extract a list)

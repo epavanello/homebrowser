@@ -184,6 +184,8 @@ export class RelayLink {
 				return { box: await this.#agent.debugBox(tabId, params.ref, params.reveal === true) };
 			case 'debug.inspect':
 				return this.#agent.debugInspect(tabId, params.x, params.y);
+			case 'inspect':
+				return this.#agent.inspect(tabId, params.ref);
 			default:
 				throw new RpcFailure('BAD_INPUT', `Unknown method ${String(method)}`);
 		}

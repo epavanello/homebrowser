@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser } from 'patchright';
-import { PageViews } from './view.ts';
+import { PageViews } from './views.ts';
 
 const executable = process.env.CHROME_PATH || chromium.executablePath();
 const skip = existsSync(executable) ? false : `no Chromium at ${executable} (set CHROME_PATH)`;
@@ -59,16 +59,16 @@ test('aria-hidden: a visible price inside it is read, its 1px copy is not', { sk
 	const text = await view(
 		`<p><span class="sr">495,00€</span><span aria-hidden="true">495,00 €</span></p>
 		<a href="https://shop.example/o"><span class="sr">1.339,99€</span><span aria-hidden="true">1.339,99 €</span></a>
-		<button aria-label="Close"><span aria-hidden="true" class="icons">close</span></button>`,
-		SR_ONLY
+		<button aria-label="Close"><span aria-hidden="true" class="icon">close</span></button>`,
+		`${SR_ONLY}.icon{font-family:"Material Icons",monospace}`
 	);
-	assert.match(text, /^495,00 €$/m);
-	assert.match(text, /\[1\.339,99 €(?: → \S+)? e\d+\]/);
+	assert.equal(text.match(/495,00/g)?.length, 1, text);
+	assert.match(text, /\[1\.339,99 ?€(?: → \S+)? e\d+\]/);
 	assert.match(text, /\[button "Close" e\d+\]/);
 });
 
 test(
-	'br breaks lines; spans apart on screen stay apart; invisible characters go',
+	'br breaks lines; spans apart stay apart; struck text; invisible characters go',
 	{ skip },
 	async () => {
 		const text = await view(
@@ -77,7 +77,7 @@ test(
 		<label>Search in ⁨r/BambuLab⁩​ <input aria-label="Search in ⁨r/BambuLab⁩"></label>`
 		);
 		assert.match(text, /^Pros:\n- Fast\n- Quiet$/m);
-		assert.match(text, /Missing: x2d/);
+		assert.match(text, /Missing: ~~x2d~~/);
 		assert.match(text, /\[textbox "Search in r\/BambuLab" e\d+\]/);
 		assert.doesNotMatch(text, /[⁦-⁩​]/);
 	}
@@ -91,8 +91,7 @@ test(
 			`<div class="v" role="radio" aria-checked="true" tabindex="0"><b>Combo</b><div>€749</div></div>
 		<div class="v" onclick="1"><b>Bundle</b><div>€999</div></div>
 		<div class="v" style="cursor:pointer"><b>Care</b></div>
-		<div class="row"><div class="c selected" style="cursor:pointer">Black</div><div class="c" style="cursor:pointer">White</div></div>
-		<div jsaction="click:x" class="card"><h3>Printer Y</h3><div>549 €</div><a href="https://shop.example/s">From Shop</a></div>
+		<div tabindex="0" class="card"><h3>Printer Y</h3><div>549 €</div><a href="https://shop.example/s">From Shop</a></div>
 		<div style="cursor:pointer"><button>Add to cart</button></div>
 		<div tabindex="0" style="height:2000px">Huge</div>`,
 			'.v,.c,.card{border:1px solid #888;padding:6px;width:200px}'
@@ -100,7 +99,6 @@ test(
 		assert.match(text, /\(x\) Combo · €749 e\d+/);
 		assert.match(text, /\[Bundle · €999 e\d+\]/);
 		assert.match(text, /\[button "Care" e\d+\]/);
-		assert.match(text, /\(x\) Black e\d+ \( \) White e\d+/);
 		assert.match(text, /## \[Printer Y · 549 € e\d+\] \[From Shop(?: → \S+)? e\d+\]/);
 		assert.match(text, /^\[button "Add to cart" e\d+\]$/m);
 		assert.match(text, /^Huge$/m);
@@ -131,7 +129,7 @@ test(
 );
 
 test(
-	'fields: sliders, radios, unlabelled checkboxes, steppers, echoed labels',
+	'fields: sliders, radios, unlabelled checkboxes, numbers, echoed labels, icon hints',
 	{ skip },
 	async () => {
 		const text = await view(
@@ -151,7 +149,7 @@ test(
 		assert.match(text, /options: A \| B\n\[ \] Newsletter e\d+/);
 		assert.match(
 			text,
-			/\[button "decrease quantity" e\d+\] \[number "Quantity" = "1" e\d+\] \[button "increase quantity" e\d+\]/
+			/\[button "−" e\d+\] \[number "Quantity" = "1" e\d+\] \[button "\(icon\)" e\d+\]/
 		);
 		assert.doesNotMatch(text, /^From$/m);
 		assert.match(text, /\[button "\(icon: account\)" e\d+\]/);
@@ -195,18 +193,16 @@ test('hidden controls: an off-canvas menu slid away is not in the view', { skip 
 });
 
 test(
-	'prices: the screen-reader copy of a price drawn in pieces, old prices struck, cents raised',
+	'values drawn in pieces read from their screen-reader copy; struck-through text',
 	{ skip },
 	async () => {
 		const text = await view(
-			`<a href="https://shop.example/dp/1"><span class="a-price"><span class="sr">495,00 €</span><span aria-hidden="true"><span>495<span class="dec">,</span></span><span class="up">00</span><span class="up">€</span></span></span><div class="ib"><span>Consigl.:</span> <span class="a-price old"><span class="sr">559,00 €</span><span aria-hidden="true">559,00€</span></span></div></a>
-		<p>Prezzo: <span class="a-price"><span class="sr">19,99 €</span><span aria-hidden="true"><span>19<span class="dec">,</span></span><span>99</span><span>€</span></span></span> (19,99 €/kg)</p>
-		<p class="big">1.339<sup>99</sup> €</p>`,
-			`${SR_ONLY}.a-price{font-size:28px}.dec{display:none}.up{position:relative;top:-.75em;font-size:13px}.ib{display:inline-block}.old [aria-hidden]{text-decoration:line-through;font-size:14px}.big{font-size:28px}`
+			`<a href="https://shop.example/dp/1"><span class="price"><span class="sr">495,00 €</span><span aria-hidden="true"><span>495<span class="dec">,</span></span><span class="up">00</span><span class="up">€</span></span></span><div class="ib"><span>Consigl.:</span> <span class="price old"><span class="sr">559,00 €</span><span aria-hidden="true">559,00€</span></span></div></a>
+		<p>Prezzo: <span class="price"><span class="sr">19,99 €</span><span aria-hidden="true"><span>19<span class="dec">,</span></span><span>99</span><span>€</span></span></span> (19,99 €/kg)</p>`,
+			`${SR_ONLY}.price{font-size:28px}.dec{display:none}.up{position:relative;top:-.75em;font-size:13px}.ib{display:inline-block}.old [aria-hidden]{text-decoration:line-through;font-size:14px}`
 		);
-		assert.match(text, /\[495,00 ?€ Consigl\.: ~~559,00€~~(?: → \S+)? e\d+\]/);
+		assert.match(text, /\[495,00 € Consigl\.: ~~559,00 €~~(?: → \S+)? e\d+\]/);
 		assert.match(text, /^Prezzo: 19,99 € \(19,99 €\/kg\)$/m);
-		assert.match(text, /^1\.339,99 €$/m);
 	}
 );
 
@@ -240,13 +236,12 @@ test(
 );
 
 test(
-	'variant pickers: hidden radios, covering radios, framed cards, radio roles, button groups',
+	'variant pickers: hidden radios under labels, covering radios and selects, radio roles',
 	{ skip },
 	async () => {
 		const text = await view(
 			`<fieldset class="pills"><legend>Color</legend><input type="radio" id="c1" name="c" checked><label for="c1">Black</label><input type="radio" id="c2" name="c"><label for="c2">White</label></fieldset>
 		<div class="grid"><div class="v"><input type="radio" name="b"><div>Printer</div><div>€549,00</div></div><div class="v"><input type="radio" name="b" checked><div>Combo</div><div>€749,00</div></div></div>
-		<div class="grid"><div class="d"><div class="in"><div>Bundle</div><div>€999,00</div></div></div><div class="d on"><div class="in"><div>Care</div><div>€789,00</div></div></div></div>
 		<div role="radio" aria-checked="true" tabindex="0"><input type="radio" class="sr" checked> Textured plate</div>
 		<label class="l"><input type="radio" name="n" checked> Nozzle 0.4 <button type="button" aria-label="Nozzle info">i</button></label>
 		<div class="sizes"><button class="size active">S</button><button class="size">M</button></div>
@@ -254,16 +249,15 @@ test(
 			`${SR_ONLY}.pills input{position:absolute;width:1px;height:1px;clip:rect(0,0,0,0);overflow:hidden}
 		.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:600px}.v{position:relative;border:1px solid #ccc;padding:8px}
 		.v input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
-		.d{border:1px solid #ccc;padding:8px}.d .in{cursor:pointer}.d.on{border:2px solid rgb(0,174,66)}
 		.l{display:block}.l input{display:none}.scope{position:relative;display:inline-block;padding:4px}
 		.scope select{position:absolute;inset:0;width:100%;height:100%;opacity:0}`
 		);
 		assert.match(text, /\(x\) Black e\d+ \( \) White e\d+/);
 		assert.match(text, /^\( \) Printer · €549,00 e\d+\n\(x\) Combo · €749,00 e\d+$/m);
-		assert.match(text, /^\( \) Bundle · €999,00 e\d+\n\(x\) Care · €789,00 e\d+$/m);
 		assert.match(text, /^\(x\) Textured plate e\d+$/m);
 		assert.match(text, /^\(x\) Nozzle 0\.4 e\d+ \[button "Nozzle info" e\d+\]$/m);
-		assert.match(text, /\(x\) S e\d+ \( \) M e\d+/);
+		// No state from classes: plain buttons
+		assert.match(text, /\[button "S" e\d+\] \[button "M" e\d+\]/);
 		assert.match(
 			text,
 			/\[select "Search in" = "All categories" e\d+\] options: All categories \| Books/
@@ -273,7 +267,7 @@ test(
 );
 
 test(
-	'shadow DOM: a vote row in page order, with the count between and a counted comments link',
+	'shadow DOM: a vote row in page order, with the count between and the comments link',
 	{ skip },
 	async () => {
 		const text = await view(
@@ -285,13 +279,13 @@ test(
 		);
 		assert.match(
 			text,
-			/\[button "Upvote" e\d+\] 436 \[button "Downvote" e\d+\] \[230 \(comment\)(?: → \S+)? e\d+\]\s+\[button "Share" e\d+\]/
+			/\[button "Upvote" e\d+\] 436 \[button "Downvote" e\d+\] \[230(?: → \S+)? e\d+\]\s+\[button "Share" e\d+\]/
 		);
 	}
 );
 
 test(
-	'names: input buttons labelled by their span, switches, quantity steppers, headings after thumbnails',
+	'names: input buttons labelled by their span, switches, headings after thumbnails',
 	{ skip },
 	async () => {
 		const thumbs = Array.from(
@@ -313,10 +307,6 @@ test(
 		assert.match(text, /^\[button "Accept" e\d+\]$/m);
 		assert.doesNotMatch(text, /^Accept$/m);
 		assert.match(text, /^\[ \] X2D · One year extended warranty e\d+$/m);
-		assert.match(
-			text,
-			/\[button "decrease quantity" e\d+\] \[textbox "Quantity" = "1" e\d+\] \[button "increase quantity" e\d+\]/
-		);
 	}
 );
 
@@ -330,5 +320,39 @@ test(
 			`${SR_ONLY}.post{position:relative;width:900px}.overlay{position:absolute;inset:0}`
 		);
 		assert.equal(text.match(/Huge print/g)?.length, 1, text);
+	}
+);
+
+test(
+	'ARIA wins: a hidden checkbox with role=button is a button; a stacked switch label is said once',
+	{ skip },
+	async () => {
+		const text = await view(
+			`<nav><div class="menu"><input type="checkbox" id="m" role="button" aria-label="Main menu"><label for="m">Main menu</label></div></nav>
+		<div class="row"><div><div>X2D</div><div>One year extended warranty</div></div><button type="button" role="switch" aria-checked="false" class="sw"></button></div>`,
+			`.menu{position:relative}.menu input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
+		.row{display:flex;justify-content:space-between;width:500px}.sw{width:40px;height:20px}`
+		);
+		assert.match(text, /^nav: \[button "Main menu" e\d+\]$/m);
+		assert.match(text, /^\[ \] X2D · One year extended warranty e\d+$/m);
+		assert.doesNotMatch(text, /^X2D$/m);
+	}
+);
+
+test(
+	'an overlay link over a card with screen-reader copies: one item; a filter link shows its checkbox',
+	{ skip },
+	async () => {
+		const text = await view(
+			`<ul><li><a href="/s?brand=acme"><label><input type="checkbox" class="hide"><i class="box"></i><span>Acme</span></label></a></li></ul>
+		<div class="card"><a class="overlay" href="/dp/A1"><span class="sr">Printer X</span></a>
+		<h2><a href="/dp/A1">Printer X</a></h2>
+		<div><span><span class="sr">495,00€</span><span aria-hidden="true">495,00 €</span></span></div></div>`,
+			`${SR_ONLY}.hide{opacity:0;position:absolute;width:1px}.box{display:inline-block;width:12px;height:12px;border:1px solid}
+		.card{position:relative;width:300px;height:200px}.overlay{position:absolute;inset:0}`
+		);
+		assert.match(text, /^- \[ \] Acme e\d+$/m);
+		assert.match(text, /^## \[Printer X · 495,00€ e\d+\]$/m);
+		assert.equal(text.match(/495/g)?.length, 1, text);
 	}
 );

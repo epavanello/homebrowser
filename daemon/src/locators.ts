@@ -4,7 +4,7 @@
  * and rebuilt on the real page. Nothing else of Playwright is reachable: no frames, no evaluate,
  * no selector engines that enter frames.
  */
-import type { Locator, Page } from 'patchright';
+import type { Frame, Locator, Page } from 'patchright';
 import type { LocatorChain, LocatorStep, RoleOptions } from 'protocol';
 import { RpcFailure } from './errors.ts';
 
@@ -112,10 +112,10 @@ export function validateChain(value: unknown): LocatorChain {
 	});
 }
 
-/** Rebuilds a (validated) chain on the page */
-export function buildLocator(page: Page, chain: LocatorChain): Locator {
+/** Rebuilds a (validated) chain on the page (or one of its frames: `inspect` checks locators there) */
+export function buildLocator(page: Page | Frame, chain: LocatorChain): Locator {
 	const steps = validateChain(chain);
-	let current: Page | Locator = page;
+	let current: Page | Frame | Locator = page;
 	const locator = () => {
 		if (current === page) throw bad('This method needs a locator first.');
 		return current as Locator;

@@ -1,15 +1,15 @@
 /**
  * Audit of the agent's page view, for developers: opens each URL in a local Chromium, takes the
- * daemon's real page view (src/view.ts) after the same settle as an agent navigation, and writes
+ * daemon's real page view (src/view.ts, src/views.ts) after the same settle as an agent navigation, and writes
  * an HTML report: the screenshot with each ref of the view boxed and labelled, the view beside
  * it, and automatic checks:
  *   (a) visible clickable elements with no ref (links, buttons, roles, onclick, jsaction,
- *       tabindex, the outermost pointer cursor; on screen and not covered),
+ *       the outermost pointer cursor; on screen and not covered),
  *   (b) refs whose element is not visible,
  *   (c) lines and link names repeated in the whole view,
  *   (d) view sizes and chunks,
- * plus a read-only table about each ref (tag, role, attributes, computed style, box, what covers
- * its centre). Nothing is written into the pages.
+ * plus a read-only table about each ref (what `browser_inspect` says: tag, role, name, attributes,
+ * box, what covers its centre, the preferred locator). Nothing is written into the pages.
  *
  *   node scripts/view-audit.ts [--out DIR] [--browser PATH] [--headed] URL… | urls.json
  *
@@ -23,8 +23,11 @@ import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'patchright';
 import { VIEW_MAX_CHARS } from 'protocol';
+import type { ElementInspect } from 'protocol';
 import { settle } from '../src/agent.ts';
-import { chunkView, PageViews, refsIn, type RefInfo, type ViewLine } from '../src/view.ts';
+import { inspectElement } from '../src/inspect.ts';
+import type { ViewState } from '../src/view.ts';
+import { chunkView, PageViews, refsIn, type Mark, type ViewLine } from '../src/views.ts';
 
 const { values, positionals } = parseArgs({
 	allowPositionals: true,
@@ -72,10 +75,10 @@ type Report = {
 	shot?: string;
 	marks?: number;
 	sizes?: Record<string, number | string>;
-	unreffed?: Awaited<ReturnType<PageViews['unreffed']>>;
-	hidden?: RefInfo[];
+	unreffed?: Unreffed[];
+	hidden?: ElementInspect[];
 	repeats?: { lines: [string, number][]; names: [string, number][] };
-	inspect?: RefInfo[];
+	inspect?: ElementInspect[];
 };
 
 const browser = await chromium.launch({
@@ -120,7 +123,12 @@ async function audit(page: Page): Promise<Partial<Report>> {
 	const shot = await views.markedScreenshot(page, refs, () =>
 		page.screenshot({ type: 'jpeg', quality: 70 })
 	);
-	const inspect = await views.inspectRefs(page, refs);
+	const inspect: ElementInspect[] = [];
+	for (const ref of refs) {
+		const element = await views.resolve(page, ref).catch(() => null);
+		if (element) inspect.push(await inspectElement(page, element, ref).catch(() => null as never));
+		void element?.dispose().catch(() => {});
+	}
 	return {
 		view: first.view,
 		shot: shot.data.toString('base64'),
@@ -135,8 +143,8 @@ async function audit(page: Page): Promise<Partial<Report>> {
 			'chunk limit (chars)': VIEW_MAX_CHARS,
 			'extraction (ms)': ms
 		},
-		unreffed: await views.unreffed(page),
-		hidden: inspect.filter((info) => !info.visible),
+		unreffed: (await views.evaluateMain(page, findUnreffed)) ?? [],
+		hidden: inspect.filter((info) => info && !info.visible),
 		repeats: repeats(capture.lines),
 		inspect
 	};
@@ -187,27 +195,22 @@ function html(list: Report[]): string {
 		const title = `<h2>${esc(r.target.name)} <small>${esc(r.title)} — <a href="${esc(r.target.url)}">${esc(r.target.url)}</a></small></h2>`;
 		if (r.error) return `<section>${title}<p class="bad">${esc(r.error)}</p></section>`;
 		const unreffed = (r.unreffed ?? []).map((u) => [u.tag, u.why, u.text, box(u.box)]);
-		const hidden = (r.hidden ?? []).map((h) => [
-			h.ref,
-			h.tag,
-			h.display,
-			h.visibility,
-			h.opacity,
-			box(h.box)
-		]);
-		const inspect = (r.inspect ?? []).map((i) => [
+		const hidden = (r.hidden ?? []).map((h) => [h.ref, h.tag, h.role, h.name, box(h.box)]);
+		const inspect = (r.inspect ?? []).filter(Boolean).map((i) => [
 			i.ref,
 			i.tag,
 			i.role,
-			i.attrs,
-			i.display,
-			i.opacity,
-			i.overflow,
-			i.position,
-			i.cursor,
+			i.name,
+			Object.entries(i.attributes)
+				.map(([key, value]) => `${key}="${value}"`)
+				.join(' '),
+			i.classes.join(' '),
 			box(i.box),
 			i.visible ? 'yes' : 'NO',
-			i.covering ?? ''
+			i.coveredBy ?? '',
+			i.locators[0]
+				? `${i.locators[0].code}${i.locators[0].count > 1 ? ` (${i.locators[0].count})` : ''}`
+				: ''
 		]);
 		return `<section>${title}
 <div class="pair"><img src="data:image/jpeg;base64,${r.shot}" alt="Screenshot with ${r.marks} ref marks"><pre>${esc(r.view)}</pre></div>
@@ -215,11 +218,11 @@ function html(list: Report[]): string {
 <h3>(a) Visible clickable elements without a ref (${unreffed.length})</h3>
 ${table(['tag', 'why', 'text', 'box'], unreffed)}
 <h3>(b) Refs whose element is not visible (${hidden.length})</h3>
-${table(['ref', 'tag', 'display', 'visibility', 'opacity', 'box'], hidden)}
+${table(['ref', 'tag', 'role', 'name', 'box'], hidden)}
 <h3>(c) Repeated lines and link names</h3>
 ${table(['line', 'times'], r.repeats?.lines ?? [])}${table(['link name', 'times'], r.repeats?.names ?? [])}
 <details><summary>Inspect: every ref of the first chunk (${inspect.length})</summary>
-${table(['ref', 'tag', 'role', 'attributes', 'display', 'opacity', 'overflow', 'position', 'cursor', 'box', 'visible', 'covered by'], inspect)}
+${table(['ref', 'tag', 'role', 'name', 'attributes', 'classes', 'box', 'visible', 'covered by', 'locator'], inspect)}
 </details></section>`;
 	});
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Page view audit</title>
@@ -233,4 +236,72 @@ table{border-collapse:collapse;font-size:12px;margin:4px 0}td,th{border:1px soli
 .ok{color:#2d6a4f}.bad{color:#b00020}small{font-weight:normal;color:#555}
 @media (max-width:900px){.pair{grid-template-columns:1fr}}
 </style></head><body><h1>Page view audit</h1><p>${new Date().toISOString()} — ${list.length} pages</p>${sections.join('\n')}</body></html>`;
+}
+
+type Unreffed = { tag: string; text: string; why: string; box: Mark };
+
+/** Runs in the main frame (isolated world): visible clickable elements on screen that no ref covers */
+function findUnreffed(s: ViewState): Unreffed[] {
+	const out: Unreffed[] = [];
+	const hasRef = (el: Element) => {
+		for (
+			let a: Element | null = el;
+			a;
+			a = a.assignedSlot ?? a.parentElement ?? ((a.getRootNode() as ShadowRoot).host || null)
+		)
+			if (s.ids.has(a)) return true;
+		return [...el.querySelectorAll('*')].some((child) => s.ids.has(child));
+	};
+	const ROLES = /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider)$/;
+	for (const el of document.querySelectorAll('body *')) {
+		const tabindex = el.getAttribute('tabindex');
+		const parent = el.parentElement;
+		const why =
+			(el.tagName === 'A' && el.hasAttribute('href')) ||
+			/^(BUTTON|SELECT|TEXTAREA)$/.test(el.tagName)
+				? el.tagName.toLowerCase()
+				: el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'hidden'
+					? 'input'
+					: ROLES.test(el.getAttribute('role') || '')
+						? `role=${el.getAttribute('role')}`
+						: el.hasAttribute('onclick')
+							? 'onclick'
+							: tabindex !== null && Number(tabindex) >= 0
+								? 'tabindex'
+								: getComputedStyle(el).cursor === 'pointer' &&
+									  (!parent || getComputedStyle(parent).cursor !== 'pointer')
+									? 'cursor:pointer'
+									: '';
+		if (!why || /^I?FRAME$/.test(el.tagName)) continue;
+		const r = el.getBoundingClientRect();
+		if (
+			r.width < 4 ||
+			r.height < 4 ||
+			r.bottom <= 0 ||
+			r.top >= innerHeight ||
+			r.right <= 0 ||
+			r.left >= innerWidth
+		)
+			continue;
+		if (
+			el.checkVisibility &&
+			!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+		)
+			continue;
+		// Covered by something else at its centre: not reachable either
+		const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		if (!hit || (hit !== el && !el.contains(hit) && !hit.contains(el)) || hasRef(el)) continue;
+		const text = ((el as HTMLElement).innerText || el.getAttribute('aria-label') || '').replace(
+			/\s+/g,
+			' '
+		);
+		out.push({
+			tag: el.tagName.toLowerCase(),
+			text: text.trim().slice(0, 60),
+			why,
+			box: { ref: '', x: r.left, y: r.top, width: r.width, height: r.height }
+		});
+		if (out.length >= 200) break;
+	}
+	return out;
 }

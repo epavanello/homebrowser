@@ -21,7 +21,10 @@ plugins/
 ## Publish a plugin
 
 1. Make it work on your relay first: ask your agent to write it (`script_run` to try,
-   `plugin_save` to keep it), with an output schema and a view. Run it a few times.
+   `plugin_save` to keep it), with an output schema and a view. Run it a few times. To pick
+   locators, `browser_inspect` on a ref of the page view lists them checked on the live page
+   (unique or not, and the repeated item to loop over); `page.responses()` shows the JSON APIs
+   the site calls, often simpler to read than the page.
 2. Copy it here as a folder named after the plugin (`site.task`, lowercase):
    - `plugin.json`: start from an existing one. Keep `"$schema": "../plugin.schema.json"` so your
      editor flags mistakes. `version` starts at 1; bump it in every pull request that changes the

@@ -8,6 +8,7 @@ import { ORIGIN } from '$app/env/private';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import type { Action, ActResult } from 'protocol';
 import { z } from 'zod';
+import { inspectText } from '#lib/core/inspect-text.ts';
 import { pageText } from '#lib/core/page-text.ts';
 import { record } from '#lib/server/activity.ts';
 import { busyReason } from '#lib/server/busy.ts';
@@ -440,6 +441,31 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 							}
 						]
 					};
+				} catch (cause) {
+					return errorText(cause, machine);
+				}
+			});
+		}
+	);
+
+	server.registerTool(
+		'browser_inspect',
+		{
+			title: 'Inspect an element',
+			description:
+				'Inspect an element by ref: attributes and Playwright locators verified unique, to write plugins/scripts.',
+			inputSchema: z.object({ ref, tabId }),
+			annotations: READ_ONLY
+		},
+		async ({ ref: target, tabId: tab }) => {
+			return withMachine(async (machine, daemon) => {
+				if (daemon.status.online && !daemon.status.features.includes('inspect')) {
+					return failure(
+						`The daemon on ${machine.name} is too old for browser_inspect.${versionNote(daemon.status.code)} The owner updates it on that machine (git pull, pnpm install, then pnpm daemon:install).`
+					);
+				}
+				try {
+					return text(inspectText(await daemon.call('inspect', { tabId: tab, ref: target })));
 				} catch (cause) {
 					return errorText(cause, machine);
 				}

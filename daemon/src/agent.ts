@@ -20,6 +20,7 @@ import type {
 	LocatorChain,
 	ActResult,
 	DebugInspect,
+	ElementInspect,
 	DebugLast,
 	PageView,
 	ReadParams,
@@ -29,9 +30,10 @@ import type {
 import { withTimeout, type HomeBrowser } from './browser.ts';
 import { Coalescer, debugActionToAction, parseReadParams } from './debug.ts';
 import { RpcFailure, toRpcError } from './errors.ts';
+import { inspectElement } from './inspect.ts';
 import { buildLocator } from './locators.ts';
 import { redact, screenshotMask, secretValues } from './secrets.ts';
-import { PageViews, refsIn, type Reader, type ViewResult } from './view.ts';
+import { PageViews, refsIn, type Reader, type ViewResult } from './views.ts';
 import {
 	assessElementAction,
 	assessNavigation,
@@ -486,6 +488,21 @@ export class Agent {
 			throw new RpcFailure('BAD_INPUT', 'x and y are fractions of the frame (0..1).');
 		}
 		return this.#views.inspect(this.#browser.page(tabId), px, py);
+	}
+
+	/**
+	 * One element of the latest views by ref, for writing plugins: attributes and Playwright
+	 * locators checked on the page. Read-only: no guard, no tab touched; STALE_REF as for actions.
+	 */
+	async inspect(tabId: string | undefined, ref: unknown): Promise<ElementInspect> {
+		if (typeof ref !== 'string') throw new RpcFailure('BAD_INPUT', 'A ref is required.');
+		const page = this.#browser.page(tabId);
+		const element = await this.#views.resolve(page, ref);
+		try {
+			return await inspectElement(page, element, ref, this.#guard.extraPaymentHosts);
+		} finally {
+			void element.dispose().catch(() => {});
+		}
 	}
 
 	/** Runs `task` in the action queue: scripts' own steps never interleave with agent actions */

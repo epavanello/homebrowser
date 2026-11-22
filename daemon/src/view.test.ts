@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-	chunkView,
-	collapseRepeats,
 	fieldLabel,
-	findInView,
 	linkLabel,
-	Lock,
-	normalizeBox,
 	linkUrl,
-	refsIn,
 	repeatShortener,
 	selectLabel,
 	shortUrl,
-	sliderLabel,
-	type ViewLine
+	sliderLabel
 } from './view.ts';
+import {
+	chunkView,
+	collapseRepeats,
+	findInView,
+	Lock,
+	normalizeBox,
+	refsIn,
+	type ViewLine
+} from './views.ts';
 
 const PAGE = 'https://www.google.com/search?q=x';
 
@@ -30,16 +32,15 @@ test('short URLs: host and path for other sites, no query string, long paths cut
 	);
 });
 
-test('short URLs: same site is a path, redirectors are unwrapped, opaque ones give nothing', () => {
+test('short URLs: same site is a path, redirectors are unwrapped, not web pages give nothing', () => {
 	assert.equal(shortUrl('/maps?q=x', PAGE), '/maps');
 	assert.equal(shortUrl('https://www.google.com/', PAGE), '/');
 	assert.equal(
 		shortUrl('https://www.google.com/url?q=https://www.reddit.com/r/x/&sa=U', PAGE),
 		'reddit.com/r/x'
 	);
-	assert.equal(shortUrl('https://www.google.com/aclk?sa=l&ai=abc', PAGE), '');
 	assert.equal(shortUrl('/a/b?x=1', 'https://www.google.com/goto'), '/a/b');
-	assert.equal(shortUrl('https://ads.example.net/goto?id=1', PAGE), '');
+	assert.equal(shortUrl('https://ads.example.net/goto?id=1', PAGE), 'ads.example.net/goto');
 	assert.equal(shortUrl('javascript:void(0)', PAGE), '');
 	assert.equal(shortUrl('mailto:info@example.com?subject=hi', PAGE), 'mailto:info@example.com');
 	assert.equal(shortUrl('http://[bad', PAGE), '');
@@ -48,7 +49,6 @@ test('short URLs: same site is a path, redirectors are unwrapped, opaque ones gi
 test('link URLs: shown for standalone external links only, host only inside running text', () => {
 	const link = {
 		full: 'example.com/a/b',
-		cite: '',
 		samePage: false,
 		standalone: true,
 		shown: false,
@@ -60,11 +60,7 @@ test('link URLs: shown for standalone external links only, host only inside runn
 	assert.equal(linkUrl({ ...link, image: true }), '');
 	assert.equal(linkUrl({ ...link, full: '/same/site' }), '');
 	assert.equal(linkUrl({ ...link, samePage: true }), '');
-	// An opaque redirector: the host the page itself shows
-	assert.equal(
-		linkUrl({ ...link, full: '', cite: 'reddit.com/r/BambuLab' }),
-		'reddit.com/r/BambuLab'
-	);
+	assert.equal(linkUrl({ ...link, full: '' }), '');
 });
 
 test('labels: links, fields, selects', () => {

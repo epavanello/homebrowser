@@ -354,6 +354,18 @@ if (status.daemonsOnline < 1) {
 	assert(image, 'screenshot is an image');
 	step(`screenshot ok (${Math.round(image.data.length / 1024)} KB base64)`);
 
+	const linkRef = /\b(e\d+)\]/.exec(opened.text)?.[1];
+	if (linkRef) {
+		const inspected = await callText('browser_inspect', { ref: linkRef });
+		assert(
+			!inspected.isError && /\(unique\)/.test(inspected.text),
+			`inspect gives a unique locator: ${inspected.text}`
+		);
+		const stale = await callText('browser_inspect', { ref: 'e99999' });
+		assert(stale.isError && /not on the page/.test(stale.text), 'inspect: unknown ref is stale');
+		step('inspect ok (a unique locator, stale ref refused)');
+	}
+
 	const tabs = await callText('browser_tabs', { action: 'list' });
 	step(`tabs: ${tabs.text.split('\n').slice(0, 3).join(' | ')}`);
 

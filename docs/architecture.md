@@ -33,26 +33,32 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
   `navigator.webdriver`, evaluation in isolated worlds). Used with `launchPersistentContext`
   (persistent profile) and `viewport: null`, so the window _is_ the viewport and there is no
   inconsistent emulation. On Xvfb it runs with `--kiosk`.
-- **Agent page views** (`daemon/src/view.ts`): only what is actually rendered on screen
-  (computed visibility, boxes, clipping by overflow:hidden ancestors, inert, open shadow roots;
-  aria-hidden is not invisibility: sites draw visible prices inside it next to a 1px
-  screen-reader copy, which the view prefers when the drawn pieces read wrong, like Amazon's
-  "495⁰⁰"; old prices struck through read `~~559,00 €~~`), as short pseudo-markdown with refs on interactive elements: `[Link →
-  host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7 required]`, `[slider
-  "Price" = 20 min=0 max=143 e8]`, `(x) Radio`, `[x] Checkbox`, `f1e3` inside iframes. Clickable
-  elements without a role (handlers, tabindex, the outermost pointer cursor, card-sized) get a
-  ref too, named by their text, with their selected/checked state; variant pickers (a hidden or
-  transparent radio under a card, cards framed apart, buttons with a "selected" class) read as
-  `(x)` / `( )` options. A modal (aria-modal, a modal `<dialog>`, a dialog-like overlay over the
-  middle of the screen) comes first; lines come screen by screen, each block (a card, a comment)
-  on the screen of its top, so a right column on the first screen is before the fold and a card
-  crossing the fold is not torn; fixed bars and stuck sticky panels are shown in the first chunk
-  only, and only what of them is on screen and not covered (top bars first, bottom bars just
-  before the fold). Actions and navigations settle first (the DOM
-  quiet for 500 ms, at most 3 s, 4 s after a navigation), so late content such as cookie banners is in the view; a click
-  that cannot happen says what covers its target. `browser_screenshot({ marks: true })` labels
-  each ref of the latest view on the image (drawn in a closed shadow root from the isolated
-  world, removed right after). `daemon/scripts/view-audit.ts` reports on all this for developers. **Why not the accessibility snapshot**
+- **Agent page views** (`daemon/src/view.ts` in the page, `daemon/src/views.ts` in the daemon):
+  only what is actually rendered on screen, as short pseudo-markdown with refs on interactive
+  elements: `[Link → host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7
+  required]`, `[slider "Price" = 20 min=0 max=143 e8]`, `(x) Radio`, `[x] Checkbox`, `f1e3`
+  inside iframes. **Generic web patterns only, simplicity over precision**: visibility from CSS
+  and layout (display, visibility, opacity, content-visibility, boxes of at least 2 px, clipping,
+  off-page; aria-hidden is not invisibility: a value drawn in pieces for the eye next to its 1px
+  screen-reader copy reads from the copy; struck-through text reads `~~559,00 €~~`), what things
+  are and are called from standard HTML and ARIA (states like checked, selected, expanded,
+  current, required, invalid come from native or ARIA state only, never from classes or
+  styles), and clickable elements without a role (onclick, tabindex, the outermost pointer
+  cursor, card-sized, named by their text). No site, framework, class or tag name is special:
+  what one site needs belongs in a plugin, and the agent copes with the rest. A modal
+  (aria-modal, a modal `<dialog>`, a fixed overlay over the middle of the screen) comes first;
+  lines come screen by screen, each block (a card, a comment) on the screen of its top, so a
+  right column on the first screen is before the fold and a card crossing the fold is not torn;
+  fixed bars and stuck sticky panels are shown in the first chunk only, and only what of them is
+  on screen and not covered (top bars first, bottom bars just before the fold). Actions and
+  navigations settle first (the DOM quiet for 500 ms, at most 3 s, 4 s after a navigation), so
+  late content such as cookie banners is in the view; a click that cannot happen says what covers
+  its target. `browser_screenshot({ marks: true })` labels each ref of the latest view on the
+  image (drawn in a closed shadow root from the isolated world, removed right after).
+  `browser_inspect({ ref })` describes one element for writing plugins (`daemon/src/inspect.ts`:
+  attributes, stable classes, box, what covers it, and Playwright locators checked on the live
+  page with their match count). `daemon/scripts/view-audit.ts` reports on all this for
+  developers. **Why not the accessibility snapshot**
   (`page.ariaSnapshot({ mode: 'ai' })`, the official Playwright MCP format): on a search results
   page it was 30–46k characters, mostly tracking URLs and wrapper nodes, and got truncated; the
   page view of the same page is about 4.5k. **Why not innerText**: compact, but nothing to act on,
@@ -215,6 +221,11 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   end, and the owner's tab is selected again. A daemon announces `scripts` in its `hello`; an
   older one gets a clear "update the daemon" instead of an unknown method. Navigation outside the declared hosts is refused, and so is any
   operation once the tab has left them.
+- **Locators for plugins.** `browser_inspect` gives, for a ref of the latest view, the
+  locators a script would use (test id, role and name, label, placeholder, text, then short CSS),
+  each checked with the browser's own locators (unique, or which `.nth()`), and a locator for the
+  repeated item around it (a card in a list) to loop over. Read-only and redacted like page views;
+  a daemon announces `inspect`, an older one gets "update the daemon".
 - **JSON APIs, read-only.** The daemon records the tab's fetch/XHR responses from the run's hosts;
   scripts list them (`page.responses()`, to discover a site's API) and read the JSON body
   (redacted). No headers, cookies or requests of their

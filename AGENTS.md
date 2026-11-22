@@ -28,6 +28,11 @@
 - Community plugins live in `plugins/<name>/` (`plugin.json` checked by
   `#lib/plugins/manifest.ts`, `script.ts`, `media/`; see `plugins/README.md`). After changing the
   manifest schema or the page API, run `pnpm --filter relay plugins:sdk`.
+- The page view (`daemon/src/view.ts`) only uses generic web patterns: CSS and layout, ARIA,
+  standard HTML. No site names and no site- or framework-specific class or tag names in its code
+  (comments may cite a site as an example of a general pattern); what one site needs belongs in
+  a plugin. Prefer simplicity over precision: when in doubt, leave a rule out and let the agent
+  cope.
 - The daemon runs TypeScript natively (Node 24 type stripping): no enums, no parameter
   properties, `import type` for types, `.ts` extensions in imports.
 - Security invariants (do not weaken without the owner asking):

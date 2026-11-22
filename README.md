@@ -74,6 +74,12 @@ Two parts in one repo:
   paste, view zoom (also by pinching), "Fit the page to my screen", full screen, the page zoom of
   the machine's browser and the keys phones lack (Esc, Tab, Enter, arrows). Fit and page zoom
   last while someone watches and come back after a reconnect.
+- **Agent view** (a toggle in the live view's toolbar, relay site only): the page view the agent
+  gets for the tab, in its exact text, with its size (characters, estimated tokens, chunk), and
+  the last view the daemon actually sent the agent. Refs act through the agent's own path (click,
+  type, choose, toggle; the guard applies, approvals right there), reading controls (next chunk,
+  find) keep their own position, hovering a ref outlines it on the live view, and Inspect finds
+  the line of what you tap (or says the agent cannot act on it).
 - **Secrets never reach the model**: password, card and one-time-code values are never shown in
   page views, redacted from all page text and masked in screenshots.
 - **The profile stays on your machine**, with Chrome set to save no passwords or cards, no sync

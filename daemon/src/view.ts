@@ -14,9 +14,14 @@
  *   documents, so a ref from a page the tab has left is stale instead of naming something else.
  * - The daemon cuts the lines into chunks of a few screens (`chunkView`) from the tab's reading
  *   position, and searches them (`findInView`). Secrets are redacted before either.
+ * - Two readers keep a reading position each: the agent, and the owner's agent view on the live
+ *   page (`debug`), so the owner looking never moves where the agent is reading. Both share the
+ *   refs: a view taken for either keeps every ref given before valid. One extraction or ref
+ *   lookup at a time per tab (`Lock`): a view computed while an action resolves its ref must not
+ *   replace the state handle under it.
  */
 import type { ElementHandle, Frame, JSHandle, Page } from 'patchright';
-import { VIEW_MAX_CHARS, VIEW_SCREENS } from 'protocol';
+import { VIEW_MAX_CHARS, VIEW_SCREENS, type DebugInspect, type ViewBox } from 'protocol';
 import { RpcFailure } from './errors.ts';
 import { frameIsPayment, redact, secretValues, SENSITIVE_SELECTOR } from './secrets.ts';
 
@@ -1012,8 +1017,22 @@ export function findInView(
 
 type FrameEntry = { frame: Frame; state: JSHandle<ViewState> };
 
-/** Where the agent is reading a tab: chunk `n` starts at `starts[n - 1]` (document px) */
+/** Where a reader is in a tab: chunk `n` starts at `starts[n - 1]` (document px) */
 type Reading = { doc: string; starts: number[]; last: number };
+
+/** Who reads: the agent, or the owner through the agent view (a position of its own) */
+export type Reader = 'agent' | 'debug';
+
+/** Runs tasks one at a time, in order; a failed task does not stop the next */
+export class Lock {
+	#tail: Promise<unknown> = Promise.resolve();
+
+	run<T>(task: () => Promise<T>): Promise<T> {
+		const next = this.#tail.then(task, task);
+		this.#tail = next.catch(() => {});
+		return next;
+	}
+}
 
 type TabViews = {
 	/** 0 = the page, then iframes by the number in their refs (`f1`) */
@@ -1024,7 +1043,9 @@ type TabViews = {
 	high: Map<number, number>;
 	/** Documents seen in the page's main frame (a new state = a new document) */
 	documents: number;
-	reading: Reading | null;
+	readings: Record<Reader, Reading | null>;
+	/** Extractions and ref lookups of this tab, one at a time */
+	lock: Lock;
 };
 
 /** The whole page's view at one moment */
@@ -1087,22 +1108,31 @@ export class PageViews {
 				nextFrame: 1,
 				high: new Map(),
 				documents: 0,
-				reading: null
+				readings: { agent: null, debug: null },
+				lock: new Lock()
 			};
 			this.#tabs.set(page, tab);
 		}
 		return tab;
 	}
 
-	/** The view from the current scroll position; it becomes the tab's reading position */
-	async current(page: Page): Promise<ViewResult> {
-		const capture = await this.capture(page);
+	#exclusive<T>(page: Page, task: () => Promise<T>): Promise<T> {
+		return this.#tab(page).lock.run(task);
+	}
+
+	/** The view from the current scroll position; it becomes the reader's position */
+	current(page: Page, reader: Reader = 'agent'): Promise<ViewResult> {
+		return this.#exclusive(page, () => this.#current(page, reader));
+	}
+
+	async #current(page: Page, reader: Reader): Promise<ViewResult> {
+		const capture = await this.#capture(page);
 		const chunk = chunkView(capture.lines, {
 			start: capture.scrollY,
 			vh: capture.vh,
 			first: true
 		});
-		this.#tab(page).reading = {
+		this.#tab(page).readings[reader] = {
 			doc: capture.doc,
 			starts: chunk.more ? [capture.scrollY, chunk.end] : [capture.scrollY],
 			last: 1
@@ -1111,17 +1141,21 @@ export class PageViews {
 	}
 
 	/**
-	 * Chunk `n` from the reading position (default: the one after the last read). The real page
+	 * Chunk `n` from the reader's position (default: the one after the last read). The real page
 	 * scrolls there first, like a person would, so lazy and infinite content loads.
 	 */
-	async chunk(page: Page, n?: number): Promise<ViewResult> {
+	chunk(page: Page, n?: number, reader: Reader = 'agent'): Promise<ViewResult> {
+		return this.#exclusive(page, () => this.#chunk(page, n, reader));
+	}
+
+	async #chunk(page: Page, n: number | undefined, reader: Reader): Promise<ViewResult> {
 		const tab = this.#tab(page);
-		let capture = await this.capture(page);
-		let reading = tab.reading;
+		let capture = await this.#capture(page);
+		let reading = tab.readings[reader];
 		if (!reading || reading.doc !== capture.doc) {
 			// Another document: read it from where it is scrolled now
 			reading = { doc: capture.doc, starts: [capture.scrollY], last: 0 };
-			tab.reading = reading;
+			tab.readings[reader] = reading;
 		}
 		const wanted = Math.max(1, Math.floor(n ?? reading.last + 1));
 		// Chunk boundaries up to the one wanted, from what is on the page now
@@ -1140,12 +1174,8 @@ export class PageViews {
 		const start = reading.starts[wanted - 1]!;
 		if (Math.abs(start - capture.scrollY) > 1) {
 			await this.#scrollTo(page, start, capture);
-			capture = await this.capture(page);
-			if (capture.doc !== reading.doc) {
-				reading = { doc: capture.doc, starts: [capture.scrollY], last: 0 };
-				tab.reading = reading;
-				return this.current(page);
-			}
+			capture = await this.#capture(page);
+			if (capture.doc !== reading.doc) return this.#current(page, reader);
 		}
 		const result = chunkView(capture.lines, { start, vh: capture.vh, first: wanted === 1 });
 		reading.starts.length = wanted;
@@ -1154,9 +1184,13 @@ export class PageViews {
 		return { view: result.text, page: wanted, more: result.more, above: result.above };
 	}
 
-	/** Matching lines of the whole page's view, with their refs; the reading position stays */
-	async find(page: Page, query: string): Promise<ViewResult> {
-		const capture = await this.capture(page);
+	/** Matching lines of the whole page's view, with their refs; the reading positions stay */
+	find(page: Page, query: string): Promise<ViewResult> {
+		return this.#exclusive(page, () => this.#find(page, query));
+	}
+
+	async #find(page: Page, query: string): Promise<ViewResult> {
+		const capture = await this.#capture(page);
 		const found = findInView(
 			capture.lines.map((line) => line.t),
 			query
@@ -1198,7 +1232,11 @@ export class PageViews {
 	}
 
 	/** The whole page's view now: every frame, secrets redacted */
-	async capture(page: Page): Promise<Capture> {
+	capture(page: Page): Promise<Capture> {
+		return this.#exclusive(page, () => this.#capture(page));
+	}
+
+	async #capture(page: Page): Promise<Capture> {
 		const tab = this.#tab(page);
 		for (const [number, entry] of tab.frames) {
 			if (entry.frame.isDetached()) tab.frames.delete(number);
@@ -1328,7 +1366,11 @@ export class PageViews {
 	}
 
 	/** The element behind a ref of the tab's view, or STALE_REF */
-	async resolve(page: Page, ref: string): Promise<ElementHandle> {
+	resolve(page: Page, ref: string): Promise<ElementHandle> {
+		return this.#exclusive(page, () => this.#resolve(page, ref));
+	}
+
+	async #resolve(page: Page, ref: string): Promise<ElementHandle> {
 		const match = /^(?:f(\d+))?e(\d+)$/.exec(ref);
 		if (!match) {
 			throw new RpcFailure(
@@ -1351,4 +1393,168 @@ export class PageViews {
 		}
 		return element as ElementHandle;
 	}
+
+	/**
+	 * Where a ref's element is on the frame, normalised to the viewport (frames included);
+	 * `reveal` scrolls it into view first. Null when it has no box (display:none meanwhile).
+	 */
+	box(page: Page, ref: string, reveal = false): Promise<ViewBox | null> {
+		return this.#exclusive(page, async () => {
+			const element = await this.#resolve(page, ref);
+			try {
+				if (reveal) await element.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+				const box = await withDeadline(element.boundingBox(), 3000);
+				return normalizeBox(box, await viewportOf(page));
+			} finally {
+				void element.dispose().catch(() => {});
+			}
+		});
+	}
+
+	/**
+	 * The element at a point of the frame (0..1) and the nearest of its ancestors that has a ref
+	 * in the tab's views, through iframes the views include. No ref: what is there is not in
+	 * any view (the agent cannot see or act on it).
+	 */
+	inspect(page: Page, x: number, y: number): Promise<DebugInspect> {
+		return this.#exclusive(page, async () => {
+			const tab = this.#tab(page);
+			if (!tab.frames.get(0) || tab.frames.get(0)!.frame.isDetached()) await this.#capture(page);
+			const size = await viewportOf(page);
+			if (!size) return { ref: null, tag: null, box: null };
+			const point = { x: x * size.width, y: y * size.height };
+			const offset = { x: 0, y: 0 };
+			let frame = page.mainFrame();
+			let number = 0;
+			for (let depth = 0; depth <= MAX_FRAME_DEPTH; depth++) {
+				const entry = tab.frames.get(number);
+				if (!entry || entry.frame !== frame || frame.isDetached()) break;
+				const at = { x: point.x - offset.x, y: point.y - offset.y };
+				const hit = await withDeadline(entry.state.evaluate(hitTest, at), FRAME_TIMEOUT_MS);
+				if (!hit) break;
+				const box = hit.rect
+					? normalizeBox({ ...hit.rect, x: hit.rect.x + offset.x, y: hit.rect.y + offset.y }, size)
+					: null;
+				if (!hit.frame) {
+					const prefix = number === 0 ? '' : `f${number}`;
+					return { ref: hit.n ? `${prefix}e${hit.n}` : null, tag: hit.tag, box };
+				}
+				// An iframe: continue inside it, if the views include it
+				const handle = await entry.state.evaluateHandle(frameAt, at).catch(() => null);
+				const child = await handle
+					?.asElement()
+					?.contentFrame()
+					.catch(() => null);
+				void handle?.dispose().catch(() => {});
+				const childNumber = child ? tab.numbers.get(child) : undefined;
+				if (!child || childNumber === undefined) return { ref: null, tag: hit.tag, box };
+				offset.x += hit.frame.dx;
+				offset.y += hit.frame.dy;
+				frame = child;
+				number = childNumber;
+			}
+			return { ref: null, tag: null, box: null };
+		});
+	}
+}
+
+type Hit = {
+	tag: string | null;
+	n: number | null;
+	rect: { x: number; y: number; width: number; height: number } | null;
+	/** An iframe: where its content starts in this frame's viewport */
+	frame: { dx: number; dy: number } | null;
+};
+
+/** Runs in the frame (isolated world): the deepest element at the point, and its nearest ref */
+function hitTest(s: ViewState, p: { x: number; y: number }): Hit {
+	let el = document.elementFromPoint(p.x, p.y);
+	while (el && el.shadowRoot) {
+		const inner = el.shadowRoot.elementFromPoint(p.x, p.y);
+		if (!inner || inner === el) break;
+		el = inner;
+	}
+	if (!el) return { tag: null, n: null, rect: null, frame: null };
+	const tag = el.tagName.toLowerCase();
+	const rectOf = (node: Element) => {
+		const r = node.getBoundingClientRect();
+		return { x: r.left, y: r.top, width: r.width, height: r.height };
+	};
+	if (tag === 'iframe' || tag === 'frame') {
+		const r = el.getBoundingClientRect();
+		const cs = getComputedStyle(el);
+		return {
+			tag,
+			n: null,
+			rect: rectOf(el),
+			frame: {
+				dx: r.left + el.clientLeft + (parseFloat(cs.paddingLeft) || 0),
+				dy: r.top + el.clientTop + (parseFloat(cs.paddingTop) || 0)
+			}
+		};
+	}
+	for (
+		let node: Element | null = el;
+		node;
+		node = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host || null)
+	) {
+		const n = s.ids.get(node);
+		if (n) return { tag, n, rect: rectOf(node), frame: null };
+	}
+	return { tag, n: null, rect: rectOf(el), frame: null };
+}
+
+/** Runs in the frame: the iframe element at the point (`hitTest` found one) */
+function frameAt(_s: ViewState, p: { x: number; y: number }): Element | null {
+	let el = document.elementFromPoint(p.x, p.y);
+	while (el && el.shadowRoot) {
+		const inner = el.shadowRoot.elementFromPoint(p.x, p.y);
+		if (!inner || inner === el) break;
+		el = inner;
+	}
+	return el && /^i?frame$/i.test(el.tagName) ? el : null;
+}
+
+/** The main frame's viewport (CSS px), which normalised boxes and points refer to */
+async function viewportOf(page: Page): Promise<{ width: number; height: number } | null> {
+	return withDeadline(
+		page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
+		3000
+	);
+}
+
+/** The promise's value, or null when it fails or takes longer than `ms` */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => resolve(null), ms);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			() => {
+				clearTimeout(timer);
+				resolve(null);
+			}
+		);
+	});
+}
+
+/**
+ * A box in CSS px of the main frame → 0..1 of its viewport (what the live view's frame shows).
+ * Null without a box or a viewport; boxes partly off screen keep their real extent.
+ */
+export function normalizeBox(
+	box: { x: number; y: number; width: number; height: number } | null,
+	viewport: { width: number; height: number } | null
+): ViewBox | null {
+	if (!box || !viewport || viewport.width <= 0 || viewport.height <= 0) return null;
+	if (![box.x, box.y, box.width, box.height].every(Number.isFinite)) return null;
+	const round = (value: number) => Math.round(value * 10_000) / 10_000;
+	return {
+		x: round(box.x / viewport.width),
+		y: round(box.y / viewport.height),
+		width: round(box.width / viewport.width),
+		height: round(box.height / viewport.height)
+	};
 }

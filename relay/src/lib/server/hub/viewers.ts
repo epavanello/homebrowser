@@ -5,16 +5,31 @@
  * open handoff) and relays their input, approvals and handoff answers.
  *
  * Every viewer watches one machine (its grant says which). The screencast of a machine runs only
- * while at least one viewer watches it.
+ * while at least one viewer watches it. Viewers of the relay site also have the agent view
+ * (`agent-view.ts`), answered by request id.
  */
 import { APPROVALS_IN_CHAT } from '$app/env/private';
+import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { record } from '#lib/server/activity.ts';
-import { decideApproval, pendingApprovals } from '#lib/server/approvals.ts';
+import { decideApproval, pendingApprovals, takeResult } from '#lib/server/approvals.ts';
 import { closeHandoff, currentHandoff } from '#lib/server/handoffs.ts';
 import { getMachine } from '#lib/server/machines.ts';
-import type { LiveFields, LiveNotice, LiveState } from '#lib/live/types.ts';
+import type {
+	AgentViewApproved,
+	AgentViewReply,
+	LiveFields,
+	LiveNotice,
+	LiveState
+} from '#lib/live/types.ts';
+import {
+	AgentViewError,
+	agentViewRequest,
+	agentViewSupported,
+	handleAgentView,
+	takeAgentViewApproval
+} from './agent-view.ts';
 import { markHumanInput } from './control.ts';
 import { bus, daemonFor, onLink } from './core.ts';
 import type { DaemonLink } from './daemon.ts';
@@ -80,6 +95,15 @@ const viewerMessage = z.discriminatedUnion('type', [
 		id: z.string().max(64),
 		action: z.enum(['done', 'cancel']),
 		note: z.string().max(1000).optional()
+	}),
+	z.object({
+		type: z.literal('debug'),
+		id: z
+			.number()
+			.int()
+			.min(1)
+			.max(2 ** 31),
+		request: agentViewRequest
 	})
 ]);
 
@@ -87,7 +111,14 @@ const viewerMessage = z.discriminatedUnion('type', [
 export type ViewerState = LiveState;
 export type ViewerNotice = LiveNotice;
 
-type Viewer = { socket: WebSocket; via: GrantVia; userId: string; machineId: string };
+type Viewer = {
+	/** For per-viewer rate limits */
+	key: string;
+	socket: WebSocket;
+	via: GrantVia;
+	userId: string;
+	machineId: string;
+};
 
 /** Viewers and screencast state of one machine */
 type Group = {
@@ -148,6 +179,7 @@ class Viewers {
 
 	add(socket: WebSocket, grant: Grant): void {
 		const viewer: Viewer = {
+			key: randomUUID(),
 			socket,
 			via: grant.via,
 			userId: grant.userId,
@@ -236,6 +268,17 @@ class Viewers {
 					approve: message.decision === 'approve',
 					via: viewer.via
 				});
+				// Asked from the agent view: the panel shows the outcome as the agent would get it
+				if (takeAgentViewApproval(message.id)) {
+					const approved: AgentViewApproved = {
+						type: 'debug-approved',
+						approvalId: message.id,
+						status: result.status,
+						result: takeResult(message.id),
+						error: result.status === 'failed' ? (result.outcome ?? 'The action failed.') : null
+					};
+					this.#send(viewer, approved);
+				}
 				return this.#notice(
 					viewer,
 					result.status === 'failed' ? 'error' : 'info',
@@ -255,7 +298,45 @@ class Viewers {
 					userId: viewer.userId
 				});
 				return this.#notice(viewer, 'info', 'Control handed back to the agent.');
+			case 'debug':
+				return this.#agentView(viewer, message.id, message.request);
 		}
+	}
+
+	/** The relay site's agent view only: never the chat panel */
+	async #agentView(
+		viewer: Viewer,
+		id: number,
+		request: z.infer<typeof agentViewRequest>
+	): Promise<void> {
+		let reply: AgentViewReply;
+		try {
+			if (viewer.via !== 'web') {
+				throw new AgentViewError('BAD_INPUT', 'The agent view is on the relay site only.');
+			}
+			const result = await handleAgentView(
+				{ viewerKey: viewer.key, userId: viewer.userId, machineId: viewer.machineId },
+				request
+			);
+			reply = { type: 'debug', id, ok: true, result };
+		} catch (cause) {
+			const known = cause instanceof AgentViewError;
+			if (!known) console.error('[agent-view] failed', cause instanceof Error ? cause.name : cause);
+			reply = {
+				type: 'debug',
+				id,
+				ok: false,
+				error: known
+					? { code: cause.code, message: cause.message }
+					: { code: 'BROWSER', message: 'Something went wrong.' }
+			};
+		}
+		this.#send(viewer, reply);
+	}
+
+	#send(viewer: Viewer, message: AgentViewReply | AgentViewApproved): void {
+		if (viewer.socket.readyState === viewer.socket.OPEN)
+			viewer.socket.send(JSON.stringify(message));
 	}
 
 	#notice(viewer: Viewer, level: ViewerNotice['level'], message: string): void {
@@ -278,7 +359,8 @@ class Viewers {
 			browser: status.state,
 			approvals,
 			handoff,
-			canApprove: via === 'web' || APPROVALS_IN_CHAT
+			canApprove: via === 'web' || APPROVALS_IN_CHAT,
+			agentView: via !== 'web' ? 'off' : agentViewSupported(machineId) ? 'ready' : 'update'
 		};
 	}
 

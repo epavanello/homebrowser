@@ -174,6 +174,16 @@ export class RelayLink {
 				return this.#scripts.op(params.runId, params.hosts, params.op as never);
 			case 'script.end':
 				return this.#scripts.end(params.runId);
+			case 'debug.view':
+				return this.#agent.debugView(params);
+			case 'debug.last':
+				return this.#agent.debugLast(tabId);
+			case 'debug.act':
+				return this.#agent.debugAct(params.action, tabId);
+			case 'debug.box':
+				return { box: await this.#agent.debugBox(tabId, params.ref, params.reveal === true) };
+			case 'debug.inspect':
+				return this.#agent.debugInspect(tabId, params.x, params.y);
 			default:
 				throw new RpcFailure('BAD_INPUT', `Unknown method ${String(method)}`);
 		}

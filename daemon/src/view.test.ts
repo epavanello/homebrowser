@@ -5,6 +5,8 @@ import {
 	fieldLabel,
 	findInView,
 	linkLabel,
+	Lock,
+	normalizeBox,
 	linkUrl,
 	repeatShortener,
 	selectLabel,
@@ -190,4 +192,44 @@ test('find: the output is capped', () => {
 	assert.equal(found.matches, 500);
 	assert.ok(found.shown < 500);
 	assert.ok(found.text.length <= 2100);
+});
+
+test('lock: tasks run one at a time in order, and a failure does not stop the next', async () => {
+	const lock = new Lock();
+	const log: string[] = [];
+	const step = (name: string, ms: number, fail = false) =>
+		lock.run(async () => {
+			log.push(`${name}:start`);
+			await new Promise((resolve) => setTimeout(resolve, ms));
+			log.push(`${name}:end`);
+			if (fail) throw new Error(name);
+			return name;
+		});
+	const results = await Promise.allSettled([step('a', 20), step('b', 1, true), step('c', 1)]);
+	assert.deepEqual(log, ['a:start', 'a:end', 'b:start', 'b:end', 'c:start', 'c:end']);
+	assert.deepEqual(
+		results.map((result) => result.status),
+		['fulfilled', 'rejected', 'fulfilled']
+	);
+});
+
+test('boxes: CSS px of the main frame become fractions of its viewport', () => {
+	const viewport = { width: 1000, height: 800 };
+	assert.deepEqual(normalizeBox({ x: 100, y: 200, width: 250, height: 40 }, viewport), {
+		x: 0.1,
+		y: 0.25,
+		width: 0.25,
+		height: 0.05
+	});
+	// Off screen keeps its real extent (the viewer clips), rounded to 4 decimals
+	assert.deepEqual(normalizeBox({ x: -50, y: 900, width: 1 / 3, height: 10 }, viewport), {
+		x: -0.05,
+		y: 1.125,
+		width: 0.0003,
+		height: 0.0125
+	});
+	assert.equal(normalizeBox(null, viewport), null);
+	assert.equal(normalizeBox({ x: 0, y: 0, width: 1, height: 1 }, null), null);
+	assert.equal(normalizeBox({ x: 0, y: 0, width: 1, height: 1 }, { width: 0, height: 800 }), null);
+	assert.equal(normalizeBox({ x: NaN, y: 0, width: 1, height: 1 }, viewport), null);
 });

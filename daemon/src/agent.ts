@@ -6,6 +6,11 @@
  *
  * Every agent request first closes tabs left idle too long (and the least recently used ones
  * over the tab limit); the result names them.
+ *
+ * The owner's agent view (`debug*`) reads and acts through the same code with a reading position
+ * of its own: its reads never move the agent's, touch tabs or close any; its actions go through
+ * the same ref resolution and guard (a `confirm` is parked here like the agent's) and count as
+ * the owner using the tab. The last view returned to the agent is kept per tab, in memory only.
  */
 import { randomUUID } from 'node:crypto';
 import type { ElementHandle, Locator, Page } from 'patchright';
@@ -14,15 +19,19 @@ import type {
 	ActionReview,
 	LocatorChain,
 	ActResult,
+	DebugInspect,
+	DebugLast,
 	PageView,
 	ReadParams,
-	ScreenshotResult
+	ScreenshotResult,
+	ViewBox
 } from 'protocol';
 import { withTimeout, type HomeBrowser } from './browser.ts';
+import { Coalescer, debugActionToAction, parseReadParams } from './debug.ts';
 import { RpcFailure } from './errors.ts';
 import { buildLocator } from './locators.ts';
 import { screenshotMask } from './secrets.ts';
-import { PageViews, type ViewResult } from './view.ts';
+import { PageViews, type Reader, type ViewResult } from './view.ts';
 import {
 	assessElementAction,
 	assessNavigation,
@@ -37,11 +46,15 @@ const PENDING_TTL_MS = 15 * 60_000;
 const ACTION_TIMEOUT_MS = 10_000;
 const NAVIGATION_TIMEOUT_MS = 45_000;
 
+/** Who asked for an action: the agent, or the owner through the agent view */
+type Origin = 'agent' | 'owner';
+
 type Pending = {
 	tabId: string;
 	action: Action;
 	url: string;
 	createdAt: number;
+	origin: Origin;
 };
 
 /** What an action needs of its target: a script's locator, or the element behind a view ref */
@@ -162,6 +175,10 @@ export class Agent {
 	#pending = new Map<string, Pending>();
 	/** One action at a time: interleaved clicks on one page are never what anyone wants */
 	#queue: Promise<unknown> = Promise.resolve();
+	/** The last view returned to the agent, per tab (gone with the tab; never persisted) */
+	#lastSent = new WeakMap<Page, { page: PageView; at: number }>();
+	/** Identical agent-view reads in flight share one extraction */
+	#debugReads = new Coalescer<PageView>();
 
 	constructor(browser: HomeBrowser) {
 		this.#browser = browser;
@@ -182,7 +199,7 @@ export class Agent {
 	async snapshot(tabId?: string): Promise<PageView> {
 		const closedTabs = await this.#housekeep(tabId);
 		const page = this.#browser.page(tabId);
-		return this.#view(page, closedTabs, () => this.#views.current(page));
+		return this.#view(page, closedTabs, () => this.#views.current(page), 'agent');
 	}
 
 	/**
@@ -198,20 +215,24 @@ export class Agent {
 		}
 		const closedTabs = await this.#housekeep(tabId);
 		const page = this.#browser.page(tabId);
-		if (find) return this.#view(page, closedTabs, () => this.#views.find(page, find));
+		if (find) return this.#view(page, closedTabs, () => this.#views.find(page, find), 'agent');
 		// Scrolling moves the page under any action in flight: one at a time
-		return this.#serial(() => this.#view(page, closedTabs, () => this.#views.chunk(page, number)));
+		return this.#serial(() =>
+			this.#view(page, closedTabs, () => this.#views.chunk(page, number), 'agent')
+		);
 	}
 
+	/** `reader` 'agent': the view is what the agent gets, kept as the tab's last sent */
 	async #view(
 		page: Page,
 		closedTabs: string[],
-		make: () => Promise<ViewResult>
+		make: () => Promise<ViewResult>,
+		reader: Reader
 	): Promise<PageView> {
 		await page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
 		const view = await make();
 		const state = await this.#browser.state();
-		return {
+		const result: PageView = {
 			tabId: this.#browser.idOf(page)!,
 			url: page.url(),
 			title: await withTimeout(page.title(), 3000, ''),
@@ -219,6 +240,8 @@ export class Agent {
 			closedTabs,
 			tabs: state.tabs
 		};
+		if (reader === 'agent') this.#lastSent.set(page, { page: result, at: Date.now() });
+		return result;
 	}
 
 	/**
@@ -249,7 +272,68 @@ export class Agent {
 
 	/** `view: false` (scripts): the result carries no page view and no tab is closed */
 	act(action: Action, tabId?: string, options: { view?: boolean } = {}): Promise<ActResult> {
-		return this.#serial(() => this.#act(action, tabId, false, options.view ?? true));
+		return this.#serial(() => this.#act(action, tabId, false, options.view ?? true, 'agent'));
+	}
+
+	// ─── The owner's agent view ─────────────────────────────────────────────────────────
+
+	/**
+	 * What the agent would see now, or the next chunk / a search, from the agent view's own
+	 * reading position. No tab is touched or closed; the agent's position and refs stay.
+	 */
+	debugView(raw: Record<string, unknown>): Promise<PageView> {
+		const params = parseReadParams(raw);
+		const page = this.#browser.page(params.tabId);
+		const key = JSON.stringify([this.#browser.idOf(page), params.page ?? null, params.find ?? '']);
+		return this.#debugReads.run(key, () => {
+			if (params.find) {
+				const find = params.find;
+				return this.#view(page, [], () => this.#views.find(page, find), 'debug');
+			}
+			if (params.page === undefined) {
+				return this.#view(page, [], () => this.#views.current(page, 'debug'), 'debug');
+			}
+			// Scrolls the real page: never under an action in flight
+			const number = params.page;
+			return this.#serial(() =>
+				this.#view(page, [], () => this.#views.chunk(page, number, 'debug'), 'debug')
+			);
+		});
+	}
+
+	/** The last view the agent was given for the tab */
+	debugLast(tabId?: string): DebugLast {
+		const sent = this.#lastSent.get(this.#browser.page(tabId));
+		return sent ? { page: sent.page, at: sent.at } : { page: null, at: null };
+	}
+
+	/** The owner's action through the agent view: the agent's path, guard included */
+	debugAct(raw: unknown, tabId?: string): Promise<ActResult> {
+		const action = debugActionToAction(raw);
+		return this.#serial(() => this.#act(action, tabId, false, true, 'owner'));
+	}
+
+	async debugBox(
+		tabId: string | undefined,
+		ref: unknown,
+		reveal: boolean
+	): Promise<ViewBox | null> {
+		if (typeof ref !== 'string') throw new RpcFailure('BAD_INPUT', 'A ref is required.');
+		const page = this.#browser.page(tabId);
+		// Scrolling into view moves the page: not under an action in flight
+		if (reveal) return this.#serial(() => this.#views.box(page, ref, true));
+		return this.#views.box(page, ref, false);
+	}
+
+	debugInspect(tabId: string | undefined, x: unknown, y: unknown): Promise<DebugInspect> {
+		const unit = (value: unknown) =>
+			typeof value === 'number' && value >= 0 && value <= 1 ? value : null;
+		const px = unit(x);
+		const py = unit(y);
+		if (px === null || py === null) {
+			throw new RpcFailure('BAD_INPUT', 'x and y are fractions of the frame (0..1).');
+		}
+		return this.#views.inspect(this.#browser.page(tabId), px, py);
 	}
 
 	/** Runs `task` in the action queue: scripts' own steps never interleave with agent actions */
@@ -295,7 +379,7 @@ export class Agent {
 					'The page changed since the approval was asked. Take a new view (browser_snapshot) and try again.'
 				);
 			}
-			return this.#act(pending.action, pending.tabId, true, true);
+			return this.#act(pending.action, pending.tabId, true, true, pending.origin);
 		});
 	}
 
@@ -316,18 +400,25 @@ export class Agent {
 		action: Action,
 		tabId: string | undefined,
 		approved: boolean,
-		withView: boolean
+		withView: boolean,
+		origin: Origin
 	): Promise<ActResult> {
 		for (const [id, pending] of this.#pending) {
 			if (Date.now() - pending.createdAt > PENDING_TTL_MS) this.#pending.delete(id);
 		}
-		// Scripts' steps (no view) leave other tabs alone; the agent's requests tidy up first
-		const closedTabs = withView ? await this.#housekeep(tabId) : [];
+		const agent = origin === 'agent';
+		const reader: Reader = agent ? 'agent' : 'debug';
+		// Scripts' steps (no view) leave other tabs alone; the agent's requests tidy up first.
+		// The owner (agent view) uses the tab like in the live view: touched, nothing closed
+		if (!agent) this.#browser.touch(tabId);
+		const closedTabs = withView && agent ? await this.#housekeep(tabId) : [];
 		const done = async (page: Page, note?: string): Promise<ActResult> => {
 			if (!withView) return { status: 'done', page: null, ...(note ? { note } : {}) };
 			// A new tab may have pushed the count over the limit
-			const closed = [...closedTabs, ...(await this.#housekeep(this.#browser.idOf(page)))];
-			const view = await this.#view(page, closed, () => this.#views.current(page));
+			const closed = agent
+				? [...closedTabs, ...(await this.#housekeep(this.#browser.idOf(page)))]
+				: [];
+			const view = await this.#view(page, closed, () => this.#views.current(page, reader), reader);
 			return { status: 'done', page: view, ...(note ? { note } : {}) };
 		};
 
@@ -422,7 +513,8 @@ export class Agent {
 						tabId: resolvedTab,
 						action,
 						url: page.url(),
-						createdAt: Date.now()
+						createdAt: Date.now(),
+						origin
 					});
 					return {
 						status: 'needs_approval',

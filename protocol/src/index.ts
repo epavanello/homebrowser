@@ -137,6 +137,35 @@ export type ActResult =
 
 export type ScreenshotResult = { mime: 'image/jpeg'; data: string; width: number; height: number };
 
+// ─── Agent view (the owner's debug panel on the live page) ──────────────────────────────────
+
+/**
+ * A box normalised to the main frame's viewport (0..1 on both axes), like live-view input: the
+ * viewer draws it over the letterboxed frame without knowing the page's CSS size.
+ */
+export type ViewBox = { x: number; y: number; width: number; height: number };
+
+/**
+ * What the owner does through the agent view: the agent's own element actions, by ref. They run
+ * through `Agent.act` (ref resolution, guard, settle) exactly like the agent's.
+ */
+export type DebugAction =
+	| { kind: 'click'; ref: string }
+	| { kind: 'type'; ref: string; text: string; submit?: boolean }
+	| { kind: 'select'; ref: string; values: string[] };
+
+/** The element under a point of the frame: the nearest one with a ref, or null (not in the view) */
+export type DebugInspect = {
+	ref: string | null;
+	/** Tag of the element hit (lowercase), null when nothing is there */
+	tag: string | null;
+	/** The ref's element, or what was hit when no ancestor has a ref */
+	box: ViewBox | null;
+};
+
+/** The last page view the daemon returned to the agent for a tab (memory only) */
+export type DebugLast = { page: PageView | null; at: number | null };
+
 // ─── Scripts (plugins) ──────────────────────────────────────────────────────────────────────
 
 /**
@@ -225,6 +254,21 @@ export type Methods = {
 	 */
 	'script.op': { params: { runId: string; hosts: string[]; op: ScriptOp }; result: ScriptOpResult };
 	'script.end': { params: { runId: string }; result: { ok: true } };
+	/**
+	 * The agent view (feature `debug`). Reads keep a reading position of their own: they never
+	 * move the agent's, never touch tabs and keep the agent's refs valid.
+	 */
+	'debug.view': { params: ReadParams; result: PageView };
+	'debug.last': { params: { tabId?: string }; result: DebugLast };
+	/** The owner's action through the agent view: the guard decides as for the agent */
+	'debug.act': { params: { tabId?: string; action: DebugAction }; result: ActResult };
+	/** Where a ref's element is on the frame; `reveal` scrolls it into view first */
+	'debug.box': {
+		params: { tabId?: string; ref: string; reveal?: boolean };
+		result: { box: ViewBox | null };
+	};
+	/** The element at a point of the frame (0..1) */
+	'debug.inspect': { params: { tabId?: string; x: number; y: number }; result: DebugInspect };
 };
 
 export type MethodName = keyof Methods;
@@ -313,9 +357,10 @@ export type FieldBox = { x: number; y: number; width: number; height: number };
 /**
  * What a daemon can do beyond the base protocol, announced in `hello` (older daemons send none):
  * `scripts` = `script.op` / `script.end` (plugins); `view` = page views (`PageView`, `read`
- * with `page` / `find`) instead of accessibility snapshots.
+ * with `page` / `find`) instead of accessibility snapshots; `debug` = the agent view on the
+ * live page (`debug.*`).
  */
-export const DAEMON_FEATURES = ['scripts', 'view'] as const;
+export const DAEMON_FEATURES = ['scripts', 'view', 'debug'] as const;
 export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
 
 /**

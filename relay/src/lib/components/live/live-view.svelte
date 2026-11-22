@@ -4,6 +4,8 @@
 	export const liveViewVariants = tv({
 		slots: {
 			root: 'flex w-full flex-col gap-2',
+			/** The screen, and the agent view beside it on wide screens (below on phones) */
+			stage: 'flex min-w-0 flex-col gap-2',
 			bar: 'flex flex-wrap items-start gap-2',
 			address: 'flex min-w-64 flex-1 items-center gap-1',
 			tabs: 'flex flex-wrap items-center gap-1',
@@ -14,6 +16,11 @@
 				'block size-full touch-none object-contain outline-none focus-visible:ring-2 focus-visible:ring-ring',
 			overlay:
 				'absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-balance text-muted-foreground',
+			/** Where the agent view's highlight is drawn: moves and zooms with the canvas */
+			marks: 'pointer-events-none absolute inset-0',
+			mark: 'absolute rounded-sm bg-primary/10 outline-2 outline-offset-1 outline-primary',
+			/** Inspect mode: taps land here, never on the page */
+			inspect: 'absolute inset-0 cursor-crosshair touch-none bg-primary/5',
 			dot: 'mx-1 size-2 shrink-0 rounded-full',
 			notice: 'text-xs'
 		},
@@ -39,10 +46,19 @@
 			tone: {
 				info: { notice: 'text-muted-foreground' },
 				error: { notice: 'text-destructive' }
+			},
+			agentView: {
+				true: { stage: 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(20rem,28rem)] lg:items-start' }
 			}
 		},
 		compoundVariants: [{ variant: 'panel', full: true, class: { root: 'p-1' } }],
-		defaultVariants: { variant: 'page', full: false, connection: 'connecting', tone: 'info' }
+		defaultVariants: {
+			variant: 'page',
+			full: false,
+			connection: 'connecting',
+			tone: 'info',
+			agentView: false
+		}
 	});
 
 	export type LiveViewVariant = VariantProps<typeof liveViewVariants>['variant'];
@@ -91,18 +107,21 @@
 	import Minimize2 from '@lucide/svelte/icons/minimize-2';
 	import Plus from '@lucide/svelte/icons/plus';
 	import RotateCw from '@lucide/svelte/icons/rotate-cw';
+	import ScanText from '@lucide/svelte/icons/scan-text';
 	import Scan from '@lucide/svelte/icons/scan';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import X from '@lucide/svelte/icons/x';
 	import ZoomIn from '@lucide/svelte/icons/zoom-in';
 	import ZoomOut from '@lucide/svelte/icons/zoom-out';
 	import { ZOOM_LEVELS, type FieldBox } from 'protocol';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { LiveClient, type ConnectionStatus } from '#lib/live/client.ts';
-	import { attachInput, attachSoftKeyboard, pressKey } from '#lib/live/input.ts';
+	import { AgentViewSession } from '#lib/live/agent-view.svelte.ts';
+	import { AgentViewFailure, LiveClient, type ConnectionStatus } from '#lib/live/client.ts';
+	import { attachInput, attachSoftKeyboard, normalise, pressKey } from '#lib/live/input.ts';
 	import type { LiveNotice, LiveState } from '#lib/live/types.ts';
+	import AgentViewPanel from './agent-view-panel.svelte';
 	import ApprovalCard from './approval-card.svelte';
 	import HandoffBanner from './handoff-banner.svelte';
 	import LiveToolbar, { type LiveControl } from './live-toolbar.svelte';
@@ -155,13 +174,47 @@
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const activeTab = $derived(live?.browser?.tabs.find((tab) => tab.active) ?? null);
+	/** The agent view (relay site only): what the agent sees of the active tab */
+	const agentView = new AgentViewSession(
+		(request) =>
+			client
+				? client.agentView(request)
+				: Promise.reject(new AgentViewFailure('OFFLINE', 'Not connected.')),
+		() => activeTab?.id
+	);
+	const agentViewStatus = $derived(live?.agentView ?? 'off');
+	const agentViewOpen = $derived(agentView.open && agentViewStatus !== 'off' && !full);
+	const approvalCards = $derived(
+		agentViewOpen
+			? (live?.approvals ?? []).filter((item) => !agentView.inlineApprovals.includes(item.id))
+			: (live?.approvals ?? [])
+	);
+	/** Screen size, for the highlight drawn over the letterboxed frame */
+	let screenWidth = $state(0);
+	let screenHeight = $state(0);
+	const markStyle = $derived.by(() => {
+		const box = agentViewOpen ? agentView.highlight?.box : null;
+		if (!box || !frame || !screenWidth || !screenHeight) return '';
+		const scale = Math.min(screenWidth / frame.width, screenHeight / frame.height);
+		const width = frame.width * scale;
+		const height = frame.height * scale;
+		const left = (screenWidth - width) / 2 + box.x * width;
+		const top = (screenHeight - height) / 2 + box.y * height;
+		return `left:${left}px;top:${top}px;width:${Math.max(2, box.width * width)}px;height:${Math.max(2, box.height * height)}px`;
+	});
 	const tabs = $derived(live?.browser?.tabs ?? []);
 	const online = $derived(live?.daemon.online ?? false);
 	/** Socket open and first state received: before that, everything is "connecting" */
 	const ready = $derived(status === 'open' && live !== null);
 	const connection = $derived(!ready ? 'connecting' : online ? 'online' : 'offline');
 	const styles = $derived(
-		liveViewVariants({ variant, full, connection, tone: notice?.level ?? 'info' })
+		liveViewVariants({
+			variant,
+			full,
+			connection,
+			tone: notice?.level ?? 'info',
+			agentView: agentViewOpen
+		})
 	);
 	const aspect = $derived(
 		full ? '' : frame ? `aspect-ratio:${frame.width}/${frame.height}` : 'aspect-ratio:16/10'
@@ -174,6 +227,17 @@
 
 	$effect(() => {
 		if (!editingAddress) address = activeTab?.url === 'about:blank' ? '' : (activeTab?.url ?? '');
+	});
+
+	// The agent view follows the active tab: a navigation or a tab switch recomputes it
+	$effect(() => {
+		void activeTab?.id;
+		void activeTab?.url;
+		untrack(() => agentView.pageChanged());
+	});
+	$effect(() => {
+		const approvals = live?.approvals ?? [];
+		untrack(() => agentView.syncApprovals(approvals));
 	});
 
 	function showNotice(next: LiveNotice) {
@@ -210,8 +274,11 @@
 			onState,
 			onNotice: showNotice,
 			onFields: (next) => (fields = next),
+			onApproved: (message) => agentView.approved(message),
 			onFrame: ({ bitmap, header }) => {
 				frame = { width: header.width, height: header.height };
+				// The page repainted: the agent view recomputes once it settles
+				agentView.pageChanged();
 				if (!canvas) return bitmap.close();
 				if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
 					canvas.width = bitmap.width;
@@ -404,6 +471,14 @@
 
 	const decide = (id: string, decision: 'approve' | 'reject') =>
 		client?.send({ type: 'approval', id, decision });
+
+	/** Inspect mode: the tap is resolved to an element, never sent to the page */
+	function inspectAt(event: MouseEvent) {
+		event.preventDefault();
+		if (!canvas || !frame) return;
+		const at = normalise(canvas, frame, event.clientX, event.clientY);
+		if (at) void agentView.inspect(at.x, at.y);
+	}
 	const answer = (id: string, action: 'done' | 'cancel', note: string) =>
 		client?.send({ type: 'handoff', id, action, note: note.trim() || undefined });
 
@@ -457,6 +532,19 @@
 					icon: full ? Minimize2 : Fullscreen,
 					run: toggleFull
 				},
+				...(agentViewStatus !== 'off' && !full
+					? [
+							{
+								id: 'agent-view',
+								label: agentView.open
+									? 'Hide the agent view'
+									: 'Agent view: the page as the agent sees it',
+								icon: ScanText,
+								pressed: agentView.open,
+								run: () => agentView.setOpen(!agentView.open)
+							}
+						]
+					: []),
 				{
 					id: 'more',
 					label: 'More controls',
@@ -482,7 +570,7 @@
 	{#if live?.handoff}
 		<HandoffBanner handoff={live.handoff} {answer} />
 	{/if}
-	{#each live?.approvals ?? [] as approval (approval.id)}
+	{#each approvalCards as approval (approval.id)}
 		<ApprovalCard
 			{approval}
 			canApprove={live?.canApprove ?? false}
@@ -581,23 +669,55 @@
 		</div>
 	{/if}
 
-	<div class={styles.screen()} style={aspect} bind:this={screen}>
-		<canvas
-			bind:this={canvas}
-			class={styles.canvas()}
-			style={canvasTransform}
-			tabindex="0"
-			aria-label="Live view of the browser. Click to interact; keys go to the page."
-			{@attach inputAttachment}
-		></canvas>
-		{#if connection !== 'online' || !frame}
-			<div class={styles.overlay()}>
-				{connection === 'connecting'
-					? 'Connecting to the relay…'
-					: connection === 'offline'
-						? 'This machine is offline. Check that its daemon is running.'
-						: 'Waiting for the first frame…'}
-			</div>
+	<div class={styles.stage()}>
+		<div
+			class={styles.screen()}
+			style={aspect}
+			bind:this={screen}
+			bind:clientWidth={screenWidth}
+			bind:clientHeight={screenHeight}
+		>
+			<canvas
+				bind:this={canvas}
+				class={styles.canvas()}
+				style={canvasTransform}
+				tabindex="0"
+				aria-label="Live view of the browser. Click to interact; keys go to the page."
+				{@attach inputAttachment}
+			></canvas>
+			{#if markStyle}
+				<div class={styles.marks()} style={canvasTransform} aria-hidden="true">
+					<div class={styles.mark()} style={markStyle}></div>
+				</div>
+			{/if}
+			{#if agentViewOpen && agentView.inspecting}
+				<button
+					type="button"
+					class={styles.inspect()}
+					aria-label="Inspect: tap an element to find its line in the agent view"
+					onclick={inspectAt}
+				></button>
+			{/if}
+			{#if connection !== 'online' || !frame}
+				<div class={styles.overlay()}>
+					{connection === 'connecting'
+						? 'Connecting to the relay…'
+						: connection === 'offline'
+							? 'This machine is offline. Check that its daemon is running.'
+							: 'Waiting for the first frame…'}
+				</div>
+			{/if}
+		</div>
+		{#if agentViewOpen && agentViewStatus !== 'off'}
+			<AgentViewPanel
+				session={agentView}
+				status={agentViewStatus}
+				{online}
+				canApprove={live?.canApprove ?? false}
+				approveUrl={(id) => `${siteUrl}/approvals/${id}`}
+				{decide}
+				close={() => agentView.setOpen(false)}
+			/>
 		{/if}
 	</div>
 

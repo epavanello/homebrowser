@@ -70,6 +70,26 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
   (drags, sliders, press-and-hold captchas), wheel, `Input.dispatchKeyEvent` with real `code`
   and `keyCode`, and `Input.insertText` for paste, IME and mobile keyboards (a hidden field with a
   sentinel, so Android Backspace works too).
+- **Agent view** (debug panel, relay site only, closed by default): the owner sees the page view
+  the agent gets for the live view's tab and operates through it. It travels on the same viewer
+  socket (`{ type: 'debug', id, request }`, answered by id) to the daemon's `debug.*` methods
+  (feature `debug` in `hello`; an older daemon gets "update the daemon"), rate limited per viewer
+  in the relay and coalesced in the daemon. **No side effects on the agent**: page views keep a
+  reading position per reader (`agent`, `debug`), so the panel's reads, its next chunk and find
+  never move the agent's; refs are shared and only ever added (a view taken for either keeps
+  every ref valid), and one extraction or ref lookup runs at a time per tab, so a view computed
+  while an action resolves its ref cannot replace the state under it. Reads touch and close no
+  tab and are not human control (only those that scroll: a later chunk, revealing an element).
+  The last view returned to the agent is kept per tab in daemon memory ("Last sent to agent"),
+  never persisted or logged. **Actions** (click, type, select by ref) go through `Agent.act`:
+  ref resolution, the guard, settle; passwords and card data stay refused. They count as the
+  owner's: the agent pauses as for live-view input and Activity records them under "Agent view"
+  with the ref and host only. A `confirm` verdict becomes an approval like the agent's, shown in
+  the panel and decided with the viewer's existing approval message; nothing here is reachable
+  from an MCP tool. **Text ↔ screen**: `debug.box` returns a ref's box normalised to the
+  viewport (scrolled into view only on request) and the viewer draws it over the letterboxed
+  canvas; `debug.inspect` maps a tap (never forwarded to the page) to the element there and its
+  nearest ancestor with a ref, through iframes the view includes.
 - **Alternative considered: WebRTC (neko-style) on Xvfb.** Smoother video for continuous
   animation, but many target machines have no hardware H.264 encoder, and software VP8 at 720p
   takes CPU the browser needs. The CDP screencast costs almost nothing while the page is still.

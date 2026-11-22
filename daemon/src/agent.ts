@@ -28,10 +28,10 @@ import type {
 } from 'protocol';
 import { withTimeout, type HomeBrowser } from './browser.ts';
 import { Coalescer, debugActionToAction, parseReadParams } from './debug.ts';
-import { RpcFailure } from './errors.ts';
+import { RpcFailure, toRpcError } from './errors.ts';
 import { buildLocator } from './locators.ts';
-import { screenshotMask } from './secrets.ts';
-import { PageViews, type Reader, type ViewResult } from './view.ts';
+import { redact, screenshotMask, secretValues } from './secrets.ts';
+import { PageViews, refsIn, type Reader, type ViewResult } from './view.ts';
 import {
 	assessElementAction,
 	assessNavigation,
@@ -88,14 +88,29 @@ function locatorTarget(locator: Locator): Target {
 	};
 }
 
-function elementTarget(element: ElementHandle): Target {
+/** `redactor`: what the page says about a failed click goes through it (secrets typed there) */
+function elementTarget(
+	element: ElementHandle,
+	redactor: (text: string) => Promise<string>
+): Target {
 	const timeout = ACTION_TIMEOUT_MS;
+	const click = async (double: boolean) => {
+		// Centre covered (a video player inside a card under the card's link): a free point of it
+		await element.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+		const position = (await withTimeout(element.evaluate(freePoint), 2000, null)) ?? undefined;
+		const options = { timeout, position };
+		await explainTimeout(
+			element,
+			() => (double ? element.dblclick(options) : element.click(options)),
+			redactor
+		);
+	};
 	return {
 		facts: () =>
 			withTimeout(element.evaluate(collectFacts as (el: Node) => ElementFacts), timeout, null),
-		click: (double) => (double ? element.dblclick({ timeout }) : element.click({ timeout })),
+		click,
 		async type(text, append) {
-			await element.click({ timeout });
+			await click(false);
 			if (!append) await element.fill('', { timeout });
 			await element.type(text, { delay: 20, timeout: 30_000 });
 		},
@@ -105,6 +120,109 @@ function elementTarget(element: ElementHandle): Target {
 		box: () => element.boundingBox(),
 		release: () => void element.dispose().catch(() => {})
 	};
+}
+
+/**
+ * A click that timed out says why, when it can: what covers the element's centre (an open
+ * suggestions list, a banner), or that it is not visible. Otherwise the error as it was.
+ */
+async function explainTimeout(
+	element: ElementHandle,
+	run: () => Promise<void>,
+	redactor: (text: string) => Promise<string>
+): Promise<void> {
+	try {
+		await run();
+	} catch (cause) {
+		if (toRpcError(cause).code !== 'TIMEOUT') throw cause;
+		const why = await withTimeout(element.evaluate(obstruction), 3000, null);
+		if (!why) throw cause;
+		throw new RpcFailure(
+			'TIMEOUT',
+			`The click did not happen: the element is ${await redactor(why)}. Close or use that first, then take a new view.`
+		);
+	}
+}
+
+/**
+ * Runs in the page: when something else is on top of the element's centre, a point of the
+ * element (relative to its box) where it is itself on top; null when the centre is free, off
+ * screen, or no point is.
+ */
+export function freePoint(el: Element): { x: number; y: number } | null {
+	const r = el.getBoundingClientRect();
+	const root = el.getRootNode() as Document | ShadowRoot;
+	const mine = (x: number, y: number) => {
+		const hit = root.elementFromPoint(x, y);
+		return !!hit && (hit === el || el.contains(hit));
+	};
+	const cx = r.left + r.width / 2;
+	const cy = r.top + r.height / 2;
+	if (r.width < 1 || r.height < 1 || cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight)
+		return null;
+	if (mine(cx, cy)) return null;
+	const steps = [0.1, 0.3, 0.5, 0.7, 0.9];
+	for (const fy of steps) {
+		for (const fx of steps) {
+			const x = r.left + r.width * fx;
+			const y = r.top + r.height * fy;
+			if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+			if (mine(x, y)) return { x: x - r.left, y: y - r.top };
+		}
+	}
+	return null;
+}
+
+/** Runs in the page: what keeps a click from reaching `el`, briefly, or null */
+export function obstruction(el: Element): string | null {
+	const r = el.getBoundingClientRect();
+	if (r.width < 1 || r.height < 1) return 'not visible (no size)';
+	const x = r.left + r.width / 2;
+	const y = r.top + r.height / 2;
+	if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'outside the visible screen';
+	// Asked of el's own tree (document or shadow root): what is on top, as that tree sees it
+	const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
+	if (!hit || hit === el || el.contains(hit)) return null;
+	const words = (text: string | null | undefined, max: number) => {
+		const clean = (text ?? '').replace(/\s+/g, ' ').trim();
+		return clean.length > max ? clean.slice(0, max - 1) + '…' : clean;
+	};
+	const ROLES: Record<string, string> = {
+		DIALOG: 'dialog',
+		NAV: 'navigation',
+		HEADER: 'header',
+		FOOTER: 'footer',
+		UL: 'list',
+		IFRAME: 'frame',
+		IMG: 'image'
+	};
+	// What is on top, then the widget it belongs to (an option of a suggestions list)
+	const describe = (a: Element) => {
+		const role = a.getAttribute('role') || ROLES[a.tagName] || a.tagName.toLowerCase();
+		const label = words(
+			a.getAttribute('aria-label') || a.getAttribute('title') || (a as HTMLElement).innerText,
+			40
+		);
+		return `${role}${label ? ` "${label}"` : ''}`;
+	};
+	let what: Element = hit;
+	for (let a: Element | null = hit, depth = 0; a && depth < 4; a = a.parentElement, depth++) {
+		if (a.getAttribute('role') || ROLES[a.tagName] || a.getAttribute('aria-label')) {
+			what = a;
+			break;
+		}
+	}
+	let container: Element | null = null;
+	for (let a = what.parentElement; a && a !== document.body; a = a.parentElement) {
+		const role = a.getAttribute('role') || ROLES[a.tagName] || '';
+		if (
+			/^(listbox|menu|dialog|alertdialog|tooltip|grid|tree|banner|navigation|header)$/.test(role)
+		) {
+			container = a;
+			break;
+		}
+	}
+	return `covered by ${describe(what)}${container ? ` (in ${describe(container)})` : ''}`;
 }
 
 /** Collects what the guard needs about an element; runs inside the page (isolated world) */
@@ -255,17 +373,35 @@ export class Agent {
 		return this.#browser.closeIdle(keep);
 	}
 
-	async screenshot(tabId?: string, fullPage = false): Promise<ScreenshotResult> {
+	/**
+	 * `marks`: the viewport with each ref of the last view sent to the agent boxed and labelled,
+	 * to match the view with the screen (a fresh view's refs when none was sent for this page).
+	 * Payment frames and secret fields stay masked either way.
+	 */
+	async screenshot(tabId?: string, fullPage = false, marks = false): Promise<ScreenshotResult> {
 		const page = this.#browser.page(tabId);
-		const data = await page.screenshot({
-			type: 'jpeg',
-			quality: 70,
-			fullPage,
-			timeout: 15_000,
-			mask: screenshotMask(page, this.#guard.extraPaymentHosts)
-		});
+		const shoot = (full: boolean) =>
+			page.screenshot({
+				type: 'jpeg',
+				quality: 70,
+				fullPage: full,
+				timeout: 15_000,
+				mask: screenshotMask(page, this.#guard.extraPaymentHosts)
+			});
 		const viewport = await this.#browser.viewport();
-		return { mime: 'image/jpeg', data: data.toString('base64'), ...viewport };
+		if (!marks) {
+			const data = await shoot(fullPage);
+			return { mime: 'image/jpeg', data: data.toString('base64'), ...viewport };
+		}
+		const sent = this.#lastSent.get(page);
+		const refs = sent && sent.page.url === page.url() ? refsIn(sent.page.view) : null;
+		const shot = await this.#views.markedScreenshot(page, refs, () => shoot(false));
+		return {
+			mime: 'image/jpeg',
+			data: shot.data.toString('base64'),
+			...viewport,
+			marks: shot.marks
+		};
 	}
 
 	// ─── Acting ─────────────────────────────────────────────────────────────────────────
@@ -360,7 +496,7 @@ export class Agent {
 			);
 			if (verdict.verdict === 'block') return { status: 'blocked', reason: verdict.reason };
 			await target.setInputFiles(paths, { timeout: 60_000 });
-			await settle(page);
+			await settle(page, { quick: true });
 			return { status: 'done', page: null };
 		});
 	}
@@ -432,6 +568,7 @@ export class Agent {
 			const verdict = assessNavigation(url, this.#guard);
 			if (verdict.verdict === 'block') throw new RpcFailure('BLOCKED_HOST', verdict.reason);
 			await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS });
+			await settle(page, { loaded: true });
 			return done(page);
 		}
 		if (action.kind === 'history') {
@@ -439,6 +576,7 @@ export class Agent {
 			if (action.direction === 'back') await page.goBack(options);
 			else if (action.direction === 'forward') await page.goForward(options);
 			else await page.reload(options);
+			await settle(page, { loaded: true });
 			return done(page);
 		}
 		if (action.kind === 'wait') {
@@ -453,25 +591,41 @@ export class Agent {
 			return done(page);
 		}
 		if (action.kind === 'scroll') {
+			const { width, height } = await this.#browser.viewport();
 			if (action.ref) {
 				const target = await this.#locate(page, action.ref);
 				try {
 					await target.reveal(ACTION_TIMEOUT_MS);
+					// Late layout shifts (images, ads loading) can push it away again
+					await page.waitForTimeout(300);
+					const box = await target.box().catch(() => null);
+					const inView =
+						box &&
+						box.y + box.height > 0 &&
+						box.y < height &&
+						box.x + box.width > 0 &&
+						box.x < width;
+					if (!inView) await target.reveal(ACTION_TIMEOUT_MS).catch(() => {});
 				} finally {
 					target.release();
 				}
+				// Bringing the element into view was the scroll, unless more was asked
+				if (action.pages === undefined) {
+					await settle(page, { maxMs: 1500 });
+					return done(page);
+				}
 			}
-			const { width, height } = await this.#browser.viewport();
 			const pages = action.pages ?? 1;
 			const dx = action.direction === 'left' ? -width : action.direction === 'right' ? width : 0;
 			const dy = action.direction === 'up' ? -height : action.direction === 'down' ? height : 0;
 			await page.mouse.move(width / 2, height / 2);
 			await page.mouse.wheel(dx * 0.8 * pages, dy * 0.8 * pages);
-			await page.waitForTimeout(400);
+			await settle(page, { maxMs: 1500 }); // lazy and infinite lists load
 			return done(page);
 		}
 
 		// Element actions: guard first, unless the human already approved this exact action
+		const urlBefore = page.url();
 		const target =
 			action.kind === 'press'
 				? action.locator
@@ -543,7 +697,7 @@ export class Agent {
 		} finally {
 			target?.release();
 		}
-		await settle(page);
+		await settle(page, withView ? { from: urlBefore } : { quick: true });
 		// Scripts stay on their own tab: what opened elsewhere is not theirs to report
 		if (!withView) return done(page);
 		// A click can open a new tab: report the active one
@@ -563,7 +717,9 @@ export class Agent {
 				const verdict = assessNavigation(normalizeUrl(action.url), this.#guard);
 				if (verdict.verdict === 'block') throw new RpcFailure('BLOCKED_HOST', verdict.reason);
 			}
-			return done(await this.#browser.newTab(action.url ? normalizeUrl(action.url) : undefined));
+			const page = await this.#browser.newTab(action.url ? normalizeUrl(action.url) : undefined);
+			if (action.url) await settle(page, { loaded: true });
+			return done(page);
 		}
 		if (!action.tabId && action.action === 'select') {
 			throw new RpcFailure('BAD_INPUT', 'Say which tab to select.');
@@ -600,7 +756,10 @@ export class Agent {
 
 	/** A ref from the tab's page view: the very element it was given to, or STALE_REF */
 	async #locate(page: Page, ref: string): Promise<Target> {
-		return elementTarget(await this.#views.resolve(page, ref));
+		const hosts = this.#guard.extraPaymentHosts;
+		return elementTarget(await this.#views.resolve(page, ref), async (text) =>
+			redact(text, await secretValues(page, hosts))
+		);
 	}
 
 	async #review(
@@ -653,9 +812,106 @@ export function normalizeUrl(url: string): string {
 	return `https://${trimmed}`;
 }
 
-/** After an action: let a navigation start and the DOM settle, without waiting for every ad */
-async function settle(page: Page): Promise<void> {
-	await page.waitForTimeout(300);
-	await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {});
-	await page.waitForTimeout(300);
+/** Quiet means no element added, removed or retexted for this long */
+const QUIET_MS = 500;
+const QUIET_AFTER_URL_CHANGE_MS = 1000;
+/** Longest settle (pages with tickers and carousels are never quiet); after a navigation */
+const SETTLE_MAX_MS = 3000;
+const SETTLE_NAVIGATION_MAX_MS = 4000;
+/** After a navigation, the page is not called quiet before this */
+const NAVIGATION_MIN_MS = 1200;
+/** After a navigation, how long to wait for `load` (late cookie banners come with it) */
+const LOAD_WAIT_MS = 2500;
+
+/**
+ * After an action or a navigation: let a navigation start, then wait until the page is quiet
+ * (no DOM mutations for QUIET_MS and no visible loading indicator, at most SETTLE_MAX_MS), so
+ * the view is taken after late content: an answer box, a cookie banner, the new content of a
+ * single-page app whose URL changed. `loaded`: the caller already waited for DOMContentLoaded.
+ * `from`: the URL before an action, to tell whether it navigated. `maxMs`: a shorter cap.
+ * `quick`: a script's step, which waits for what it needs itself: only a navigation's start.
+ */
+export async function settle(
+	page: Page,
+	options: { loaded?: boolean; from?: string; maxMs?: number; quick?: boolean } = {}
+): Promise<void> {
+	const started = Date.now();
+	if (options.quick) {
+		await page.waitForTimeout(300);
+		await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {});
+		await page.waitForTimeout(300);
+		return;
+	}
+	if (!options.loaded) {
+		await page.waitForTimeout(150);
+		await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {});
+	}
+	const moved = options.from !== undefined && page.url() !== options.from;
+	if (options.loaded || moved) {
+		await page
+			.waitForLoadState('load', { timeout: Math.min(LOAD_WAIT_MS, options.maxMs ?? LOAD_WAIT_MS) })
+			.catch(() => {});
+	}
+	// A single-page app that changed its URL fetches the new content first: a longer quiet
+	const quietMs = moved ? QUIET_AFTER_URL_CHANGE_MS : QUIET_MS;
+	const cap = options.maxMs ?? (options.loaded ? SETTLE_NAVIGATION_MAX_MS : SETTLE_MAX_MS);
+	const deadline = Math.max(started + cap, Date.now() + 500);
+	// After a navigation, quiet only counts after a moment: consent banners come from scripts
+	// that load after the page (the DOM is still while they download)
+	const minMs = options.loaded ? NAVIGATION_MIN_MS : 0;
+	// A navigation in the middle destroys the context: wait for the new document and go on
+	for (let attempt = 0; attempt < 3 && Date.now() < deadline - 100; attempt++) {
+		const left = deadline - Date.now();
+		const quiet = await page
+			.evaluate(waitQuiet, { quietMs, maxMs: left, minMs })
+			.then(() => true)
+			.catch(() => false);
+		if (quiet) return;
+		await page
+			.waitForLoadState('domcontentloaded', { timeout: Math.max(1, deadline - Date.now()) })
+			.catch(() => {});
+	}
+}
+
+/** Runs in the page (isolated world): resolves once the DOM is quiet, or after `maxMs` */
+export function waitQuiet(options: {
+	quietMs: number;
+	maxMs: number;
+	minMs?: number;
+}): Promise<number> {
+	return new Promise((resolve) => {
+		const start = performance.now();
+		let last = start;
+		const observer = new MutationObserver(() => {
+			last = performance.now();
+		});
+		observer.observe(document, { subtree: true, childList: true, characterData: true });
+		const LOADING = /(^|[\s_-])(spinner|loader|loading|skeleton|shimmer)([\s_-]|$)/i;
+		const busy = () => {
+			for (const el of document.querySelectorAll(
+				'[aria-busy=true], [role=progressbar], [class*=spin], [class*=load], [class*=skeleton], [class*=shimmer]'
+			)) {
+				const named =
+					el.getAttribute('aria-busy') === 'true' ||
+					el.getAttribute('role') === 'progressbar' ||
+					LOADING.test(el.getAttribute('class') || '');
+				if (!named) continue;
+				const r = el.getBoundingClientRect();
+				if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight) continue;
+				if (getComputedStyle(el).visibility === 'hidden') continue;
+				if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true })) continue;
+				return true;
+			}
+			return false;
+		};
+		const tick = () => {
+			const now = performance.now();
+			const quiet = now - start >= (options.minMs ?? 0) && now - last >= options.quietMs && !busy();
+			if (now - start >= options.maxMs || quiet) {
+				observer.disconnect();
+				resolve(Math.round(now - start));
+			} else setTimeout(tick, 100);
+		};
+		setTimeout(tick, 100);
+	});
 }

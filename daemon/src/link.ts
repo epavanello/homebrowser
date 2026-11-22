@@ -153,7 +153,7 @@ export class RelayLink {
 					find: typeof params.find === 'string' ? params.find : undefined
 				});
 			case 'screenshot':
-				return this.#agent.screenshot(tabId, params.fullPage === true);
+				return this.#agent.screenshot(tabId, params.fullPage === true, params.marks === true);
 			case 'act':
 				return this.#agent.act(params.action as never, tabId);
 			case 'confirm':

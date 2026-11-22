@@ -20,6 +20,7 @@ import type { DaemonLink } from '#lib/server/hub/daemon.ts';
 import { getActiveMachine, label, type Machine } from '#lib/server/machines.ts';
 import { versionNote } from '#lib/server/version.ts';
 import { LIVE_APP_URI } from './app.ts';
+import { chunkNumber } from './inputs.ts';
 import type { McpRequestContext } from './endpoint.ts';
 
 /** Long polls stay under the usual client timeouts (60 s) */
@@ -327,7 +328,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'Scroll',
 			description:
-				'Scroll the page (by screens), or bring an element (ref) into view first. Returns the view from the new position. To read further down, browser_read({ page }) is usually better.',
+				'Scroll the page (by screens), or bring an element (ref) into view (then by pages only if given). Returns the view from the new position. To read further down, browser_read({ page }) is usually better.',
 			inputSchema: z.object({
 				direction: z.enum(['up', 'down', 'left', 'right']).default('down'),
 				pages: z.number().min(0.25).max(10).optional(),
@@ -379,11 +380,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 			description:
 				'Continue reading a long page: page: n scrolls the real page to chunk n (each ~4 screens, like the view) and returns its view with refs, so lazy and infinite lists load as for a person; without arguments, the chunk after the last one read. find: "text" searches the whole page instead (case and accents ignored) and returns only the matching lines, with a line of context and their refs. Chunks count from where the last view started (the last action or browser_snapshot).',
 			inputSchema: z.object({
-				page: z
-					.number()
-					.int()
-					.min(1)
-					.max(1000)
+				page: chunkNumber
 					.optional()
 					.describe('Chunk number from the last view: 2 is the one after it'),
 				find: z
@@ -414,20 +411,33 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 		{
 			title: 'Take a screenshot',
 			description:
-				'A JPEG of what the browser shows (or the full page). Use it when layout matters: seat maps, calendars, prices drawn as images.',
-			inputSchema: z.object({ fullPage: z.boolean().optional(), tabId }),
+				'A JPEG of what the browser shows (or the full page). Use it when layout matters: seat maps, calendars, prices drawn as images. marks: label each ref on the image, to match the view with the screen.',
+			inputSchema: z.object({
+				fullPage: z.boolean().optional(),
+				marks: z
+					.boolean()
+					.optional()
+					.describe('Label each ref of the latest view on the image (viewport only)'),
+				tabId
+			}),
 			annotations: READ_ONLY
 		},
-		async ({ fullPage, tabId: tab }) => {
+		async ({ fullPage, marks, tabId: tab }) => {
 			return withMachine(async (machine, daemon) => {
 				try {
-					const shot = await daemon.call('screenshot', { tabId: tab, fullPage });
+					const shot = await daemon.call('screenshot', { tabId: tab, fullPage, marks });
+					const what = marks || !fullPage ? 'viewport' : 'full page';
+					const note = !marks
+						? ''
+						: shot.marks === undefined
+							? ' No ref marks: this daemon is too old to draw them (update it).'
+							: ` ${shot.marks} refs of the latest view are labelled on it.`;
 					return {
 						content: [
 							{ type: 'image', data: shot.data, mimeType: shot.mime },
 							{
 								type: 'text',
-								text: `Screenshot of the ${fullPage ? 'full page' : 'viewport'} (${shot.width}×${shot.height} CSS px).`
+								text: `Screenshot of the ${what} (${shot.width}×${shot.height} CSS px).${note}`
 							}
 						]
 					};

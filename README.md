@@ -147,6 +147,15 @@ chat, a handoff with real input through the live view, and that a password typed
 never reaches the agent. Set `HOST_DIR` to a build of `relay/scripts/app-host` to also test the
 chat panel (MCP App).
 
+Page view audit, for work on `daemon/src/view.ts`: opens pages in a local Chromium, takes the
+agent's page view and writes an HTML report (screenshot with each ref labelled, the view beside
+it, clickable elements without a ref, hidden refs, repeats, sizes, a table about each ref) to a
+temporary directory or `--out`, never into the repository:
+
+```bash
+node daemon/scripts/view-audit.ts [--out DIR] [--browser PATH] [--headed] URL… | urls.json
+```
+
 Plugins in development need the script runner (Deno 2) from Toolkien's `runner/` folder:
 
 ```bash

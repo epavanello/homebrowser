@@ -34,10 +34,20 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
   (persistent profile) and `viewport: null`, so the window _is_ the viewport and there is no
   inconsistent emulation. On Xvfb it runs with `--kiosk`.
 - **Agent page views** (`daemon/src/view.ts`): only what is actually rendered on screen
-  (computed visibility, boxes, clipping by overflow:hidden ancestors, aria-hidden/inert, open
-  shadow roots; a modal dialog first), as short pseudo-markdown with refs on interactive
-  elements: `[Link → host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7
-  required]`, `f1e3` inside iframes. **Why not the accessibility snapshot**
+  (computed visibility, boxes, clipping by overflow:hidden ancestors, inert, open shadow roots;
+  aria-hidden is not invisibility: sites draw visible prices inside it next to a 1px
+  screen-reader copy), as short pseudo-markdown with refs on interactive elements: `[Link →
+  host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7 required]`, `[slider
+  "Price" = 20 min=0 max=143 e8]`, `(x) Radio`, `[x] Checkbox`, `f1e3` inside iframes. Clickable
+  elements without a role (handlers, tabindex, the outermost pointer cursor, card-sized) get a
+  ref too, named by their text, with their selected/checked state. A modal (aria-modal, a modal
+  `<dialog>`, a dialog-like overlay over the middle of the screen) comes first; lines come screen
+  by screen, so a right column on the first screen is before the fold; stuck sticky panels and
+  fixed bars are shown in the first chunk only. Actions and navigations settle first (the DOM
+  quiet for 500 ms, at most 3 s, 4 s after a navigation), so late content such as cookie banners is in the view; a click
+  that cannot happen says what covers its target. `browser_screenshot({ marks: true })` labels
+  each ref of the latest view on the image (drawn in a closed shadow root from the isolated
+  world, removed right after). `daemon/scripts/view-audit.ts` reports on all this for developers. **Why not the accessibility snapshot**
   (`page.ariaSnapshot({ mode: 'ai' })`, the official Playwright MCP format): on a search results
   page it was 30–46k characters, mostly tracking URLs and wrapper nodes, and got truncated; the
   page view of the same page is about 4.5k. **Why not innerText**: compact, but nothing to act on,

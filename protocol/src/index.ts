@@ -135,7 +135,14 @@ export type ActResult =
 	/** Never allowed to the agent (passwords, card numbers): the human must do it (handoff) */
 	| { status: 'blocked'; reason: string };
 
-export type ScreenshotResult = { mime: 'image/jpeg'; data: string; width: number; height: number };
+export type ScreenshotResult = {
+	mime: 'image/jpeg';
+	data: string;
+	width: number;
+	height: number;
+	/** With `marks`: how many refs of the latest view were labelled on the image */
+	marks?: number;
+};
 
 // ─── Agent view (the owner's debug panel on the live page) ──────────────────────────────────
 
@@ -238,7 +245,11 @@ export type Methods = {
 	snapshot: { params: { tabId?: string }; result: PageView };
 	/** The next chunk of the view (scrolling the real page there), a given one, or a search */
 	read: { params: ReadParams; result: PageView };
-	screenshot: { params: { tabId?: string; fullPage?: boolean }; result: ScreenshotResult };
+	/** `marks`: the viewport with each ref of the latest view boxed and labelled (`e12`) */
+	screenshot: {
+		params: { tabId?: string; fullPage?: boolean; marks?: boolean };
+		result: ScreenshotResult;
+	};
 	/** Runs a parked action: only the relay calls it, after the human approved */
 	confirm: { params: { pendingId: string }; result: ActResult };
 	discard: { params: { pendingId: string }; result: { discarded: boolean } };

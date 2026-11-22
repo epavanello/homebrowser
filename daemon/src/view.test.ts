@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	chunkView,
+	collapseRepeats,
 	fieldLabel,
 	findInView,
 	linkLabel,
 	Lock,
 	normalizeBox,
 	linkUrl,
+	refsIn,
 	repeatShortener,
 	selectLabel,
 	shortUrl,
+	sliderLabel,
 	type ViewLine
 } from './view.ts';
 
@@ -232,4 +235,74 @@ test('boxes: CSS px of the main frame become fractions of its viewport', () => {
 	assert.equal(normalizeBox({ x: 0, y: 0, width: 1, height: 1 }, null), null);
 	assert.equal(normalizeBox({ x: 0, y: 0, width: 1, height: 1 }, { width: 0, height: 800 }), null);
 	assert.equal(normalizeBox({ x: NaN, y: 0, width: 1, height: 1 }, viewport), null);
+});
+
+test('labels: sliders with their value and range', () => {
+	assert.equal(
+		sliderLabel('Min price', '20', '0', '143', 'e6', ''),
+		'[slider "Min price" = 20 min=0 max=143 e6]'
+	);
+	assert.equal(
+		sliderLabel('Volume', '', '', '', 'f1e2', ' disabled'),
+		'[slider "Volume" f1e2 disabled]'
+	);
+});
+
+test('chunks: screen by screen, a right column on the first screen before the fold', () => {
+	const page: ViewLine[] = [
+		{ t: 'left 1', y: 100 },
+		{ t: 'left 2', y: 900 },
+		{ t: 'left 3', y: 1700 },
+		{ t: 'right 1', y: 120 },
+		{ t: 'right 2', y: 1000 }
+	];
+	const chunk = chunkView(page, { start: 0, vh: 800, first: true });
+	assert.deepEqual(chunk.text.split('\n'), [
+		'left 1',
+		'right 1',
+		'--- fold ---',
+		'left 2',
+		'right 2',
+		'left 3'
+	]);
+});
+
+test('chunks: pinned lines (stuck sticky panels) only in the first chunk, and only in range', () => {
+	const page: ViewLine[] = [
+		{ t: 'toc', y: 0, pinned: true },
+		{ t: 'far sticky bar', y: 9000, pinned: true },
+		...lines(80, 100)
+	];
+	const first = chunkView(page, { start: 0, vh: 800, first: true });
+	assert.match(first.text, /^toc\nline 0/);
+	assert.doesNotMatch(first.text, /far sticky bar/);
+	const second = chunkView(page, { start: first.end, vh: 800, first: false });
+	assert.doesNotMatch(second.text, /toc|far sticky bar/);
+});
+
+test('repeats: a run of the same link becomes one with a count, in a line or across lines', () => {
+	const page: ViewLine[] = [
+		{ t: '[Printer e3] [Printer e4] [Printer e5] [Other e6]', y: 0 },
+		{ t: '[Thumb → x.com/a e7]', y: 10 },
+		{ t: '[Thumb → x.com/a e8]', y: 20 },
+		{ t: '[Thumb → x.com/a e9] ×2', y: 30 },
+		{ t: '# Printer', y: 40 },
+		{ t: '[button "Reply" e10] [button "Reply" e11]', y: 50 }
+	];
+	assert.deepEqual(
+		collapseRepeats(page).map((line) => line.t),
+		[
+			'[Printer e3] ×3 [Other e6]',
+			'[Thumb → x.com/a e7] ×4',
+			'# Printer',
+			'[button "Reply" e10] [button "Reply" e11]'
+		]
+	);
+});
+
+test('refs of a view, once each, frames included', () => {
+	assert.deepEqual(
+		refsIn('[Home e1] [button "Go" e2 pressed]\n[x] Remember f1e3\n[Home e1] see e2e tests'),
+		['e1', 'e2', 'f1e3']
+	);
 });

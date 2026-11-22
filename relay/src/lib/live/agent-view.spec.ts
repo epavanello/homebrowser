@@ -93,6 +93,9 @@ describe('agent view: header numbers', () => {
 		expect(viewStats(page({ more: { screens: 1, chars: 10 } }), '').more).toBe(
 			'~1 screen (~10 chars) below'
 		);
+		expect(viewStats(page({ more: { screens: 1, chars: 0 } }), '').more).toBe(
+			'may load more below'
+		);
 	});
 });
 

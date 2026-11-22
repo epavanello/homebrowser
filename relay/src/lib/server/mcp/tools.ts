@@ -20,7 +20,7 @@ import type { DaemonLink } from '#lib/server/hub/daemon.ts';
 import { getActiveMachine, label, type Machine } from '#lib/server/machines.ts';
 import { versionNote } from '#lib/server/version.ts';
 import { LIVE_APP_URI } from './app.ts';
-import { chunkNumber } from './inputs.ts';
+import { chunkNumber, flag } from './inputs.ts';
 import type { McpRequestContext } from './endpoint.ts';
 
 /** Long polls stay under the usual client timeouts (60 s) */
@@ -266,7 +266,7 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 			title: 'Click an element',
 			description:
 				"Click an element by ref. Clicks that pay, buy, book, send or delete are stopped by the guard and need the owner's approval (you will get an approval id).",
-			inputSchema: z.object({ ref, double: z.boolean().optional(), intent, tabId }),
+			inputSchema: z.object({ ref, double: flag.optional(), intent, tabId }),
 			annotations: ACTS
 		},
 		async ({ ref: target, double, intent: why, tabId: tab }) =>
@@ -282,8 +282,8 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 			inputSchema: z.object({
 				ref,
 				text: z.string().max(5000),
-				submit: z.boolean().optional(),
-				append: z.boolean().optional(),
+				submit: flag.optional(),
+				append: flag.optional(),
 				intent,
 				tabId
 			}),
@@ -413,9 +413,8 @@ export function registerBrowserTools(server: McpServer, ctx: McpRequestContext):
 			description:
 				'A JPEG of what the browser shows (or the full page). Use it when layout matters: seat maps, calendars, prices drawn as images. marks: label each ref on the image, to match the view with the screen.',
 			inputSchema: z.object({
-				fullPage: z.boolean().optional(),
-				marks: z
-					.boolean()
+				fullPage: flag.optional(),
+				marks: flag
 					.optional()
 					.describe('Label each ref of the latest view on the image (viewport only)'),
 				tabId

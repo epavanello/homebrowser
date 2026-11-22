@@ -171,8 +171,12 @@ export function repeatShortener(): (label: string) => string {
 
 // ─── The extractor (runs in the page) ─────────────────────────────────────────────────────
 
-/** One line of the view: text, top in document px, pinned (position:fixed), in the modal */
-type RawLine = { t: string; y: number; p?: 1; d?: 1; fr?: number; h?: number };
+/**
+ * One line of the view: text, top in document px, the top of its block when that is higher (a
+ * card, a comment: chunks keep it whole), pinned (fixed, stuck sticky: 1 a bar at the top of
+ * the screen, 2 at the bottom, 3 a side panel), in the modal
+ */
+type RawLine = { t: string; y: number; b?: number; p?: 1 | 2 | 3; d?: 1; fr?: number; h?: number };
 
 /**
  * `scrollY` and `vh` are those of the page's scroller: the window, or (when the window does not
@@ -184,6 +188,8 @@ type Extracted = {
 	vw: number;
 	scrollY: number;
 	box: { x: number; y: number };
+	/** An infinite list or something still loading: more may appear below when scrolled */
+	loads?: boolean;
 };
 
 /** Lives in the frame's isolated world: refs → elements, for the life of the document */
@@ -302,7 +308,12 @@ function extract(arg: ExtractArg): ViewState {
 	// ── Visibility: what a sighted user can actually see ──
 	type Clip = { l: number; t: number; r: number; b: number } | null;
 	const clips = new Map<Element, Clip>();
-	/** The area an element can paint into, after overflow:hidden ancestors clip it */
+	/** Inside a fixed or sticky box: what its own scrolling panes hide, scrolling the page never shows */
+	const stuck = new Map<Element, boolean>();
+	/**
+	 * The area an element can paint into, after overflow:hidden ancestors clip it (and, inside a
+	 * fixed or sticky box, scrolling panes such as a side menu with its own scrollbar)
+	 */
 	function clipRect(el: Element | null): Clip {
 		if (!el || el === document.documentElement || el === document.body) return null;
 		const cached = clips.get(el);
@@ -311,11 +322,20 @@ function extract(arg: ExtractArg): ViewState {
 		let rect = clipRect(parent);
 		const s = style(el);
 		if (s.position === 'fixed') rect = null;
+		// (not a dialog's own scrolling content: its buttons may be further down)
+		const inStuck =
+			(/^(fixed|sticky)$/.test(s.position) ||
+				(!!parent && parent !== document.body && !!stuck.get(parent))) &&
+			!el.matches('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
+		stuck.set(el, inStuck);
 		if (s.overflowX !== 'visible' || s.overflowY !== 'visible' || s.clipPath !== 'none') {
 			const r = el.getBoundingClientRect();
 			const own = { l: r.left, t: r.top, r: r.right, b: r.bottom };
 			const clipped = (overflow: string) =>
-				overflow === 'hidden' || overflow === 'clip' || s.clipPath !== 'none';
+				overflow === 'hidden' ||
+				overflow === 'clip' ||
+				s.clipPath !== 'none' ||
+				(inStuck && el !== scroller && /^(auto|scroll)$/.test(overflow));
 			if (!clipped(s.overflowX)) {
 				own.l = -1e9;
 				own.r = 1e9;
@@ -385,16 +405,77 @@ function extract(arg: ExtractArg): ViewState {
 		const by = byIds(el, 'aria-labelledby');
 		if (by) return by;
 		const labels = (el as HTMLInputElement).labels;
-		if (labels && labels.length) return clean([...labels].map((l) => l.innerText).join(' '));
+		if (labels && labels.length) {
+			// What the label shows ("Partenza da"), not its screen-reader instructions
+			const shown = clean([...labels].map((l) => visibleText(l)).join(' '));
+			return shown || clean([...labels].map((l) => l.innerText).join(' '));
+		}
 		return clean(el.getAttribute('title'));
 	}
+	/** A label's screen-reader-only words, short: the field's description when it has none */
+	function labelHint(el: Element): string {
+		const labels = (el as HTMLInputElement).labels;
+		if (!labels?.length || el.getAttribute('aria-label') || el.hasAttribute('aria-labelledby'))
+			return '';
+		const all = clean([...labels].map((l) => l.innerText).join(' '));
+		const shown = labelOf(el);
+		const rest = all.startsWith(shown) ? all.slice(shown.length).trim() : '';
+		return rest.length > 60 ? rest.slice(0, 59) + '…' : rest;
+	}
+	/** The parent as drawn: a slotted element's slot, a shadow root's host */
+	const flatParent = (el: Element): Element | null =>
+		el.assignedSlot ?? el.parentElement ?? ((el.getRootNode() as ShadowRoot).host || null);
 	const blockOf = (el: Element, top: Element) => {
 		let node: Element = el;
-		while (node !== top && node.parentElement && /^inline/.test(style(node).display)) {
-			node = node.parentElement;
+		// An inline-block (a price's "Consigl.:" box) is a box of its own
+		while (node !== top && /^(inline|contents)$/.test(style(node).display)) {
+			const up = flatParent(node);
+			if (!up) break;
+			node = up;
 		}
 		return node;
 	};
+	/** A price, by its digits and a currency or cents */
+	const PRICE = /\d[.,]\d\d(?!\d)|[€$£¥]|\b(EUR|USD|GBP|CHF)\b/;
+	/** A struck-through price (the old one): `~~559,00 €~~`. Decoration is drawn from ancestors. */
+	function priceText(el: Element, text: string): string {
+		if (!/\d/.test(text) || !PRICE.test(text)) return text;
+		for (let a: Element | null = el, depth = 0; a && depth < 4; a = a.parentElement, depth++) {
+			if (style(a).textDecorationLine.includes('line-through')) return `~~${text}~~`;
+		}
+		return text;
+	}
+	/**
+	 * A price drawn in pieces inside aria-hidden (Amazon: "495", no comma, a superscript "00")
+	 * next to its 1px screen-reader copy ("495,00 €"): the copy, which says it right
+	 */
+	function priceCopy(el: Element): string | null {
+		if (el.getAttribute('aria-hidden') !== 'true' || !el.parentElement) return null;
+		const shown = visibleText(el);
+		if (!/\d/.test(shown)) return null;
+		const digits = (text: string) => text.replace(/\D/g, '');
+		for (const sibling of el.parentElement.children) {
+			if (sibling === el) continue;
+			const r = sibling.getBoundingClientRect();
+			if (r.width > 2 && r.height > 2) continue;
+			const copy = clean(sibling.textContent);
+			if (!copy || copy.length > 40 || digits(copy) !== digits(shown)) continue;
+			if (copy.replace(/\s/g, '') === shown.replace(/[\s~]/g, '')) return null;
+			return priceText(el, copy);
+		}
+		return null;
+	}
+	/** Two digits drawn raised and smaller right after digits: cents (1.339⁹⁹ €) */
+	const cents = (
+		text: string,
+		before: string,
+		r: { top: number; bottom: number },
+		last: { top: number; bottom: number }
+	) =>
+		/^\d{2}$/.test(text) &&
+		/\d$/.test(before) &&
+		r.bottom < last.bottom - 3 &&
+		r.bottom - r.top < (last.bottom - last.top) * 0.85;
 	/**
 	 * The text a sighted user reads inside el (innerText also returns sr-only and clipped text),
 	 * leaving out what is inside `skip` (a card's own controls, listed after it)
@@ -415,6 +496,16 @@ function extract(arg: ExtractArg): ViewState {
 			const a = node as Element;
 			if (SKIP.has(a.tagName) || (!top && skip?.has(a))) return;
 			if (hiddenSubtree(a) || !seen(a)) return;
+			const copy = top ? null : priceCopy(a);
+			if (copy) {
+				const r = a.getBoundingClientRect();
+				out += ` ${copy} `;
+				lastBlock = null;
+				lastRight = r.right;
+				lastTop = r.top;
+				lastBottom = r.bottom;
+				return;
+			}
 			const ar = a.getBoundingClientRect();
 			const as = style(a);
 			if (
@@ -441,8 +532,10 @@ function extract(arg: ExtractArg): ViewState {
 						: ' '
 					: /^\s/.test(raw) || r.left - lastRight > 3 // apart on screen (a margin)
 						? ' '
-						: '';
-			out += sep + raw.trim() + (/\s$/.test(raw) ? ' ' : '');
+						: cents(raw.trim(), out, r, { top: lastTop, bottom: lastBottom })
+							? ','
+							: '';
+			out += sep + priceText(p, raw.trim()) + (/\s$/.test(raw) ? ' ' : '');
 			lastBlock = block;
 			lastTop = r.top;
 			lastBottom = r.bottom;
@@ -460,37 +553,68 @@ function extract(arg: ExtractArg): ViewState {
 			return { name: text, image: false };
 		if (aria) return { name: aria, image: false };
 		if (text) return { name: text, image: false };
-		const img = el.querySelector('img[alt], svg[aria-label], [role=img][aria-label]');
-		const alt = clean(img?.getAttribute('alt') || img?.getAttribute('aria-label'));
+		// The first picture that says what it is (a logo's wordmark after its alt="" icon)
+		const alt = [...el.querySelectorAll('img[alt], svg[aria-label], [role=img][aria-label]')]
+			.map((img) => clean(img.getAttribute('alt') || img.getAttribute('aria-label')))
+			.find(Boolean);
 		if (alt) return { name: alt, image: true };
 		// Icon-only controls: the screen-reader text (sr-only spans, shadow DOM labels)
 		let name = clean((el as HTMLElement).innerText) || clean(el.shadowRoot?.textContent);
 		if (!name)
 			name = clean(el.shadowRoot?.querySelector('[aria-label]')?.getAttribute('aria-label'));
-		const toggle = /^(checkbox|radio)$/.test((el as HTMLInputElement).type || '');
+		if (!name) name = clean(el.querySelector('svg title')?.textContent);
+		// A switch's value ("on", Radix) names nothing
+		const toggle =
+			/^(checkbox|radio)$/.test((el as HTMLInputElement).type || '') ||
+			/^(checkbox|radio|switch)$/.test(el.getAttribute('role') || '');
 		if (!name && !toggle) name = clean((el as HTMLInputElement).value);
 		return { name: name || clean(el.getAttribute('title')), image: false };
 	}
 	const nameOf = (el: Element) => nameInfo(el).name;
 	/** What an unnamed icon button does, from the words in its classes and test ids */
 	const ICON_WORDS =
-		/(close|menu|search|cart|basket|bag|account|user|profile|login|minus|plus|decrease|increase|next|prev|previous|back|share|like|favou?rite|wishlist|heart|settings|filter|sort|play|pause|delete|remove|edit|more|chat|help|notification|bell|language|expand|collapse|download|upload|copy|print|zoom|fullscreen|mute|volume)/i;
+		/(close|menu|search|cart|basket|bag|account|user|profile|login|minus|plus|decrease|increase|next|prev|previous|back|share|like|favou?rite|wishlist|heart|settings|filter|sort|play|pause|delete|remove|edit|more|chat|comment|help|notification|bell|language|expand|collapse|download|upload|copy|print|zoom|fullscreen|mute|volume)/i;
+	const hintsOf = (a: Element) =>
+		['class', 'id', 'data-testid', 'name', 'data-action', 'aria-controls', 'href', 'src']
+			.map((attr) => a.getAttribute(attr) || '')
+			.join(' ');
 	function iconHint(el: Element): string {
 		for (let a: Element | null = el, depth = 0; a && depth < 2; a = a.parentElement, depth++) {
-			const hints = [a.getAttribute('class'), a.id, a.getAttribute('data-testid')].join(' ');
-			const word = ICON_WORDS.exec(hints)?.[1];
+			const word = ICON_WORDS.exec(hintsOf(a))?.[1];
 			if (word) return word.toLowerCase();
 		}
-		const use = el.querySelector('use')?.getAttribute('href') || '';
-		return ICON_WORDS.exec(use)?.[1]?.toLowerCase() || '';
+		// The icon inside: its classes, its sprite (`<use href="#icon-user">`), its file name
+		for (const icon of [...el.querySelectorAll('svg, use, i, img, [class*=icon]')].slice(0, 4)) {
+			const word = ICON_WORDS.exec(
+				hintsOf(icon) + ' ' + (icon.getAttribute('xlink:href') || '')
+			)?.[1];
+			if (word) return word.toLowerCase();
+		}
+		return '';
 	}
-	/** − / + next to a number field: what they step */
+	/** A count alone ("230" next to a speech bubble): with what it counts, when that is known */
+	const counted = (el: Element, name: string) => {
+		if (!/^\d[\d.,]*[kKM]?$/.test(name)) return name;
+		const hint = iconHint(el);
+		return hint ? `${name} (${hint})` : name;
+	};
+	const QUANTITY = /qty|quantit|menge|anzahl|cantidad|aantal|ilo[sś][cć]/i;
+	/** − / + next to a quantity or number field: what they step */
 	function stepperName(el: Element, text: string): string {
-		const box = el.parentElement;
-		if (!box || box.children.length > 6) return '';
-		const field = [...box.children].find((c) =>
-			c.matches('input[type=number], [role=spinbutton], :has(> input[type=number])')
-		);
+		let field: Element | undefined;
+		for (let box = el.parentElement, depth = 0; box && depth < 2 && !field; depth++) {
+			if (box.children.length > 6 || box.getBoundingClientRect().height > 120) break;
+			field = [...box.querySelectorAll('input, [role=spinbutton]')].find(
+				(c) =>
+					!c.contains(el) &&
+					(c.matches(
+						'input[type=number], [role=spinbutton], input[inputmode=numeric], input[inputmode=decimal]'
+					) ||
+						(c.tagName === 'INPUT' &&
+							QUANTITY.test(`${labelOf(c)} ${c.getAttribute('name') || ''} ${c.id}`)))
+			);
+			box = box.parentElement;
+		}
 		if (!field) return '';
 		const hint = (text + ' ' + iconHint(el)).toLowerCase();
 		let down = /^[-−–]$|minus|decrease|less|remove/.test(hint);
@@ -523,13 +647,31 @@ function extract(arg: ExtractArg): ViewState {
 	let glue = false; // the previous text ended without whitespace: join the next one directly
 	let lastText = { right: -1e9, top: 0, bottom: 0 }; // where the previous text ended on screen
 	let pinned = 0; // inside position:fixed, or a sticky element stuck to the screen
+	/** The outermost pinned box, and where: 1 a bar at the top, 2 at the bottom, 3 at a side */
+	let pinRoot: Element | null = null;
+	let pinPlace: 1 | 2 | 3 = 3;
+	let linePlace: 1 | 2 | 3 = 3;
+	/** Top of the block the output is in (the outermost under 3/4 of a screen: a card, a comment) */
+	let unit: number | null = null;
+	let lineUnit: number | null = null;
 	let inModal = false;
+	/** Inside a dialog: its parts off screen are kept (it may scroll on its own to them) */
+	let inDialog = 0;
 	/** Names of recent text links: a card title repeated right after its link is left out */
 	const recentNames: string[] = [];
 	const add = (entry: RawLine) => {
-		if (linePinned) entry.p = 1;
+		if (linePinned) entry.p = linePlace;
+		else if (!inModal && lineUnit !== null && lineUnit < entry.y - 1) entry.b = lineUnit;
 		if (inModal) entry.d = 1;
 		lines.push(entry);
+	};
+	/** The control a line ends with, by name (`[button "Accept" e3]`, `[Accept → x.com e3]`) */
+	const lastControl = (t: string) => {
+		const match =
+			/\[(?:(?:button|option|tab|menuitem) "([^"]*)"|([^[\]"]+?)(?: → \S+)?) (?:f\d+)?e\d+[^\]]*\](?: ×\d+)?$/.exec(
+				t
+			);
+		return match ? (match[1] ?? match[2] ?? '') : '';
 	};
 	function flush(): void {
 		let t = line
@@ -542,10 +684,21 @@ function extract(arg: ExtractArg): ViewState {
 		// checkbox named by the text right after it
 		t = t
 			.replace(/(\[([^[\]]+?)(?: → \S+)? (?:f\d+)?e\d+[^\]]*\]) \2(?=$|\s*[[(·|])/g, '$1')
+			.replace(
+				/(\[(?:button|option|tab|menuitem) "([^"]+)" (?:f\d+)?e\d+[^\]]*\]) \2(?=$|\s*[[(·|])/g,
+				'$1'
+			)
 			.replace(/([[(][x ][\])] (.+?) (?:f\d+)?e\d+(?: [a-z]+)*) \2(?=$|\s*[[(·|])/g, '$1');
 		line = '';
 		if (!t || /^[-·|•,.;:]+$/.test(t)) return;
-		if (!t.includes('[') && recentNames.includes(t)) return; // a card title repeated after its link
+		// A card title repeated after its link; a page's heading always stays
+		if (!t.includes('[') && !pending.startsWith('#') && recentNames.includes(t)) return;
+		// A button's own label drawn under it (an input labelled by the span it sits on)
+		const before = lines[lines.length - 1];
+		if (!t.includes('[') && !pending && before && !before.d === !inModal) {
+			const name = lastControl(before.t);
+			if (name && (name === t || (name.endsWith('…') && t.startsWith(name.slice(0, -1))))) return;
+		}
 		if (pending) {
 			t = pending + t;
 			pending = '';
@@ -558,6 +711,8 @@ function extract(arg: ExtractArg): ViewState {
 			lineY = y;
 			// Fixed, or outside the scrolling pane: on screen whatever the scroll position
 			linePinned = pinned > 0 || inScroller === 0;
+			linePlace = pinned > 0 ? pinPlace : 3;
+			lineUnit = unit;
 		}
 		if (line && !/\s$/.test(line) && !(joinable && glue) && !/^[,.;:!?)]/.test(text)) line += ' ';
 		line += text;
@@ -636,18 +791,68 @@ function extract(arg: ExtractArg): ViewState {
 		if (invalid) out.push('invalid');
 		return out.length ? ' ' + out.join(' ') : '';
 	};
-	/** A card selected only by a class ("variant selected"): trusted when its siblings lack it */
-	function classState(el: Element): string {
-		const token = [...el.classList].find(
-			(c) =>
-				/(^|[-_])(selected|active|checked|current)$/i.test(c) &&
-				!/(in|un|non-?)(active|selected|checked)/i.test(c)
-		);
-		const parent = el.parentElement;
-		if (!token || !parent) return '';
-		const peers = [...parent.children].filter((c) => c !== el && c.tagName === el.tagName);
-		if (peers.length === 0 || peers.some((peer) => peer.classList.contains(token))) return '';
-		return ' selected';
+	/**
+	 * One of a group of options picked without ARIA (variant cards, size buttons): the peers are
+	 * its siblings of the same tag (through wrappers with one child each). Picked when it alone
+	 * has a "selected"-like class, or (`drawn`: cards) alone a stronger border, outline or shadow
+	 * (a green frame) among short peers that all look alike. Null: not an option group.
+	 */
+	function choice(el: Element, drawn: boolean): boolean | null {
+		let item = el;
+		let depth = 0;
+		while (depth < 2 && item.parentElement && item.parentElement.childElementCount === 1) {
+			item = item.parentElement;
+			depth++;
+		}
+		const parent = item.parentElement;
+		if (!parent) return null;
+		const items = [...parent.children].filter((c) => c.tagName === item.tagName);
+		if (items.length < 2 || items.length > 12) return null;
+		const chains = items.map((outer) => {
+			const chain = [outer];
+			for (let i = 0; i < depth; i++) chain.push(chain[i]!.firstElementChild ?? chain[i]!);
+			return chain;
+		});
+		// Peers are the same kind of thing: tag and some class in common (or none at all)
+		const classes = (a: Element) =>
+			[...a.classList].filter((c) => !/selected|active|checked|current/i.test(c));
+		const own = classes(el);
+		const alike = (a: Element) =>
+			a.tagName === el.tagName &&
+			(own.length === 0 ? classes(a).length === 0 : classes(a).some((c) => own.includes(c)));
+		if (!chains.every((chain) => alike(chain[chain.length - 1]!))) return null;
+		const mine = items.indexOf(item);
+		const token = (a: Element) =>
+			[...a.classList].some(
+				(c) =>
+					/(^|[-_])(selected|active|checked|current)$/i.test(c) &&
+					!/(in|un|non-?)(active|selected|checked)/i.test(c)
+			);
+		const marked = chains.map((chain) => chain.some(token));
+		if (marked.filter(Boolean).length === 1) return marked[mine]!;
+		if (!drawn || items.length > 6) return null;
+		const saturated = (color: string) => {
+			const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
+			const max = Math.max(r, g, b);
+			return max > 0 && (max - Math.min(r, g, b)) / max > 0.35;
+		};
+		const emphasis = (a: Element) => {
+			const cs = style(a);
+			const border = cs.borderTopStyle === 'none' ? 0 : parseFloat(cs.borderTopWidth) || 0;
+			return (
+				border +
+				(border && saturated(cs.borderTopColor) ? 2 : 0) +
+				(cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 ? 1 : 0) +
+				(cs.boxShadow !== 'none' ? 1 : 0)
+			);
+		};
+		const scores = chains.map((chain) => Math.max(...chain.map(emphasis)));
+		const top = Math.max(...scores);
+		const rest = scores.filter((score) => score !== top);
+		if (scores.length - rest.length !== 1 || rest.some((score) => score !== rest[0])) return null;
+		if (top - rest[0]! < 1) return null;
+		if (chains.some((chain) => visibleText(chain[0]!).length > 80)) return null;
+		return scores[mine] === top;
 	}
 	const shortRepeat = repeatShortener();
 	const isRadio = (el: Element) =>
@@ -668,7 +873,19 @@ function extract(arg: ExtractArg): ViewState {
 			return;
 		}
 		const last = lines[lines.length - 1];
-		if (last && !pending && !last.fr && !/[[#]/.test(last.t) && same(last.t)) lines.pop();
+		if (last && !pending && !last.fr && !/[[#]/.test(last.t) && same(last.t)) {
+			lines.pop();
+			return;
+		}
+		const parts = label.split(' · ');
+		const tail = lines.slice(-parts.length);
+		if (
+			parts.length > 1 &&
+			!pending &&
+			tail.length === parts.length &&
+			tail.every((other, i) => other.t === parts[i] && !other.fr)
+		)
+			lines.splice(-parts.length);
 	}
 
 	function field(el: Element, role: string): string {
@@ -679,7 +896,8 @@ function extract(arg: ExtractArg): ViewState {
 		const placeholder = clean(
 			el.getAttribute('placeholder') || el.getAttribute('aria-placeholder')
 		);
-		const description = byIds(el, 'aria-describedby') || byIds(el, 'aria-errormessage');
+		const description =
+			byIds(el, 'aria-describedby') || byIds(el, 'aria-errormessage') || labelHint(el);
 		const id = ref(el);
 		if (
 			type === 'checkbox' ||
@@ -690,6 +908,7 @@ function extract(arg: ExtractArg): ViewState {
 		) {
 			const on = input.checked || el.getAttribute('aria-checked') === 'true';
 			const name = label || nameOf(el) || nearbyText(el) || '(no label)';
+			dropEcho(name);
 			return `${toggleBox(el, on)} ${name} ${id}${states(el)}`;
 		}
 		if (type === 'range' || role === 'slider') {
@@ -718,7 +937,10 @@ function extract(arg: ExtractArg): ViewState {
 		}
 		if (type === 'submit' || type === 'button' || type === 'reset' || type === 'image') {
 			const hint = iconHint(el);
-			const name = input.value || label || (hint ? `(icon: ${hint})` : type);
+			// A button drawn as a field (role=combobox): the words it shows, like any button
+			const name =
+				(tag === 'INPUT' ? input.value : nameOf(el)) || label || (hint ? `(icon: ${hint})` : type);
+			dropEcho(name);
 			return `[button ${quote(name)} ${id}${states(el)}]`;
 		}
 		if (type === 'file') return `[file ${quote(label)} ${id}${states(el)}]`;
@@ -806,8 +1028,10 @@ function extract(arg: ExtractArg): ViewState {
 				.toLowerCase()
 				.replace(/[^\p{L}\p{N}]+/gu, ' ')
 				.trim();
+		// The same page: query and fragment aside (a tracking parameter on one of them)
+		const page = (url: string) => url.replace(/[?#].*$/, '').replace(/\/$/, '');
 		return shownLinks.some((shown) => {
-			if (shown.href !== href) return false;
+			if (page(shown.href) !== page(href)) return false;
 			const [a, b] = [words(shown.name), words(name)];
 			if (!a.includes(b) && !b.includes(a)) return false;
 			const overlap = area({
@@ -854,6 +1078,21 @@ function extract(arg: ExtractArg): ViewState {
 	// ── Clickable elements without a role: handlers, tabindex, a pointer cursor ──
 	const CONTROLS =
 		'a[href], button, input:not([type=hidden]), select, textarea, summary, [contenteditable=""], [contenteditable=true], [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=option], [role=combobox], [role=textbox], [role=slider]';
+	/** The outermost controls inside el, through shadow roots and slots (as drawn) */
+	function flatControls(el: Element): Element[] {
+		const out: Element[] = [];
+		let budget = 3000;
+		const visit = (node: Element) => {
+			for (const child of Array.from(children(node))) {
+				if (child.nodeType !== 1 || --budget < 0) continue;
+				const c = child as Element;
+				if (c.matches(CONTROLS)) out.push(c);
+				else visit(c);
+			}
+		};
+		visit(el);
+		return out;
+	}
 	const NOT_CLICKABLE =
 		/^(LABEL|BODY|HTML|IFRAME|FRAME|VIDEO|FORM|TABLE|TBODY|THEAD|TFOOT|TD|TH|MAIN|NAV|HEADER|FOOTER|DIALOG|FIELDSET|OPTION|UL|OL|DL)$/;
 	const CONTAINER_ROLES =
@@ -902,8 +1141,7 @@ function extract(arg: ExtractArg): ViewState {
 		// A scrolling region (tabindex for the keyboard), a form, media
 		if (/^(auto|scroll)$/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2) return null;
 		if (el.querySelector('iframe, video, input:not([type=hidden]), select, textarea')) return null;
-		const found = [...el.querySelectorAll(CONTROLS)];
-		const controls = found.filter((c) => !found.some((o) => o !== c && o.contains(c)));
+		const controls = flatControls(el);
 		const controlText = controls.reduce((n, c) => n + visibleText(c).length, 0);
 		if (controls.length > 3 || controlText > 25) return null;
 		const skip = new Set(controls);
@@ -923,19 +1161,22 @@ function extract(arg: ExtractArg): ViewState {
 	}
 	function card(el: Element, y: number, found: Clickable): void {
 		const id = ref(el);
-		const st =
-			states(el) + (/selected|checked|current|pressed/.test(states(el)) ? '' : classState(el));
+		const st = states(el);
+		const picked = /selected|checked|current|pressed/.test(st) ? null : choice(el, true);
 		const label =
-			found.name.includes(' · ') || found.name.length > 50
-				? linkLabel(found.name, '', id, st)
-				: `[button ${quote(shortRepeat(found.name), 60)} ${id}${st}]`;
+			picked !== null
+				? `${picked ? '(x)' : '( )'} ${found.name} ${id}${st}`
+				: found.name.includes(' · ') || found.name.length > 50
+					? linkLabel(found.name, '', id, st)
+					: `[button ${quote(shortRepeat(found.name), 60)} ${id}${st}]`;
 		const heading = el.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]');
 		if (!found.image) {
 			recentNames.push(heading ? visibleText(heading) : found.name);
 			if (recentNames.length > 6) recentNames.shift();
 		}
 		const prefix =
-			heading || /^H[1-6]$/.test(el.tagName) || el.getAttribute('role') === 'heading'
+			picked === null &&
+			(heading || /^H[1-6]$/.test(el.tagName) || el.getAttribute('role') === 'heading')
 				? '## '
 				: el.tagName === 'LI'
 					? '- '
@@ -974,6 +1215,35 @@ function extract(arg: ExtractArg): ViewState {
 		);
 	}
 
+	/** A block taller than this is not kept whole across a screen line (its parts are) */
+	const unitMax = state.out.vh * 0.75;
+	/** Composed containment: `inner` is `outer` or inside it, through shadow roots */
+	const within = (outer: Element, inner: Element | null) => {
+		for (let a = inner; a; a = a.parentElement ?? ((a.getRootNode() as ShadowRoot).host || null))
+			if (a === outer) return true;
+		return false;
+	};
+	/**
+	 * A part of a pinned box that is not on screen: below or above it (a stuck sidebar taller
+	 * than the screen, a fixed menu's own scrolled-away part), or under something else (a sticky
+	 * heading under the fixed header)
+	 */
+	function pinnedOff(el: Element, r: DOMRect): boolean {
+		if (r.bottom <= 1 || r.top >= innerHeight - 1) return true;
+		if (r.height > 120 || r.width < 2 || r.height < 2 || style(el).pointerEvents === 'none')
+			return false;
+		const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
+		const y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
+		let hit = document.elementFromPoint(x, y);
+		while (hit?.shadowRoot) {
+			const inner = hit.shadowRoot.elementFromPoint(x, y);
+			if (!inner || inner === hit) break;
+			hit = inner;
+		}
+		if (!hit) return false;
+		return !(pinRoot && within(pinRoot, hit)) && !within(hit, el) && !within(el, hit);
+	}
+
 	function walk(node: Node): void {
 		if (node.nodeType === 3) {
 			const parent = node.parentElement;
@@ -984,10 +1254,13 @@ function extract(arg: ExtractArg): ViewState {
 			range.selectNodeContents(node);
 			const r = range.getBoundingClientRect();
 			if (!boxVisible(r, parent) || iconGlyph(parent, t)) return;
+			if (pinned > 0 && !inModal && !inDialog && (r.bottom <= 1 || r.top >= innerHeight - 1))
+				return;
 			// Apart on the same screen line (a margin between two spans): not one word
 			const apart =
 				r.left - lastText.right > 3 && r.top < lastText.bottom && r.bottom > lastText.top;
-			push(t, r.top + yBase, !/^\s/.test(raw) && !apart);
+			if (glue && !apart && cents(t, line, r, lastText)) line += ',';
+			push(priceText(parent, t), r.top + yBase, !/^\s/.test(raw) && !apart);
 			glue = !/\s$/.test(raw);
 			lastText = { right: r.right, top: r.top, bottom: r.bottom };
 			return;
@@ -998,11 +1271,29 @@ function extract(arg: ExtractArg): ViewState {
 			return;
 		if (hiddenSubtree(el)) return;
 		const stays = pinnedBox(el);
+		const saved = { unit, pinRoot, pinPlace };
+		if (stays && pinned === 0) {
+			const r = el.getBoundingClientRect();
+			pinRoot = el;
+			const bar = r.width >= innerWidth * 0.6 || r.height <= 120;
+			pinPlace =
+				bar && r.top < innerHeight * 0.25
+					? 1
+					: bar && r.top + r.height / 2 > innerHeight * 0.6 && r.height < innerHeight / 2
+						? 2
+						: 3;
+		} else if (unit === null && pinned === 0 && inScroller > 0) {
+			const display = style(el).display;
+			const r = el.getBoundingClientRect();
+			if (!/^(inline|contents)$/.test(display) && r.height >= 2 && r.height <= unitMax)
+				unit = r.top + yBase;
+		}
 		if (stays) pinned++;
 		if (el === scroller) inScroller++;
 		element(el);
 		if (el === scroller) inScroller--;
 		if (stays) pinned--;
+		({ unit, pinRoot, pinPlace } = saved);
 	}
 
 	/**
@@ -1020,7 +1311,8 @@ function extract(arg: ExtractArg): ViewState {
 		const like = (other: RawLine, t: string): RawLine => ({
 			t,
 			y: other.y,
-			...(other.p ? { p: 1 } : {}),
+			...(other.b !== undefined ? { b: other.b } : {}),
+			...(other.p ? { p: other.p } : {}),
 			...(other.d ? { d: 1 } : {})
 		});
 		lines.splice(before, 0, like(lines[before]!, `[dialog ${quote(labelOf(el), 60)}]`));
@@ -1042,15 +1334,41 @@ function extract(arg: ExtractArg): ViewState {
 			const clipsKids = s.overflowX !== 'visible' || s.overflowY !== 'visible';
 			if ((r.width < 2 || r.height < 2) && (clipsKids || el.children.length === 0)) return;
 			if (r.width >= 2 && r.height >= 2 && !boxVisible(r, el) && clipsKids) return;
+			const keep = inModal || inDialog > 0 || r.width < 2 || r.height < 2;
+			if (pinned > 0 && !keep && pinnedOff(el, r)) return;
 		}
 		const role = el.getAttribute('role') || '';
+		const copy = priceCopy(el);
+		if (copy) {
+			push(copy, y);
+			glue = false;
+			lastText = { right: r.right, top: r.top, bottom: r.bottom };
+			return;
+		}
 
 		// Frames: the daemon inlines each frame's own view here
 		if (tag === 'IFRAME' || tag === 'FRAME') {
 			if (!seen(el) || !boxVisible(r, el)) return;
 			flush();
 			state.frames.push(el);
+			linePinned = pinned > 0 || inScroller === 0;
+			linePlace = pinned > 0 ? pinPlace : 3;
+			lineUnit = unit;
 			add({ t: '', y, fr: state.frames.length - 1, h: r.height });
+			return;
+		}
+		// A transparent radio, checkbox or select laid over what the user sees (a variant card, a
+		// category menu drawn by a span): that box is the control
+		const over = overlays.get(el);
+		if (over && seen(el)) {
+			const show = () => {
+				if (over.tagName === 'SELECT') return push(field(over, ''), y);
+				const input = over as HTMLInputElement;
+				const name = visibleText(el) || labelOf(input) || '(no label)';
+				push(`${toggleBox(input, input.checked)} ${name} ${ref(input)}${states(input)}`, y);
+			};
+			if (/^inline/.test(s.display) && over.tagName !== 'SELECT') show();
+			else block(show);
 			return;
 		}
 		// Form controls
@@ -1058,7 +1376,8 @@ function extract(arg: ExtractArg): ViewState {
 			tag === 'INPUT' ||
 			tag === 'TEXTAREA' ||
 			tag === 'SELECT' ||
-			(FIELD_ROLES.includes(role) && !el.querySelector('input,textarea,select'))
+			(FIELD_ROLES.includes(role) &&
+				(/^(checkbox|radio|switch)$/.test(role) || !el.querySelector('input,textarea,select')))
 		) {
 			if (tag === 'INPUT' && (el as HTMLInputElement).type === 'hidden') return;
 			if (!seen(el) || !boxVisible(r, el)) return;
@@ -1069,11 +1388,14 @@ function extract(arg: ExtractArg): ViewState {
 		// Checkbox/radio in its label: one item. A custom one (the real input visually hidden, the
 		// label is what the user sees) takes its ref on the label, which is what gets clicked.
 		const control = tag === 'LABEL' ? (el as HTMLLabelElement).control : null;
+		// A button or two inside (an info button on a variant): listed after it
+		const inner = control ? [...el.querySelectorAll('button')] : [];
 		if (
 			control &&
 			control instanceof HTMLInputElement &&
 			['checkbox', 'radio'].includes(control.type) &&
-			!el.querySelector('a, button')
+			!el.querySelector('a') &&
+			inner.length <= 2
 		) {
 			const cr = control.getBoundingClientRect();
 			const hiddenInput = !(
@@ -1081,7 +1403,7 @@ function extract(arg: ExtractArg): ViewState {
 				boxVisible(cr, control) &&
 				Number(style(control).opacity) > 0
 			);
-			const text = visibleText(el);
+			const text = visibleText(el, new Set(inner));
 			if (hiddenInput || el.contains(control)) {
 				const target = ref(hiddenInput ? el : control);
 				// The hidden-checkbox dropdown trick: a menu button drawn by its label
@@ -1091,7 +1413,13 @@ function extract(arg: ExtractArg): ViewState {
 					return;
 				}
 				const name = text || labelOf(control);
-				push(`${toggleBox(control, control.checked)} ${name} ${target}${states(control)}`, y);
+				const show = () => {
+					push(`${toggleBox(control, control.checked)} ${name} ${target}${states(control)}`, y);
+					for (const child of inner) walk(child);
+				};
+				// A card-like label is a line of its own; inline ones (pills) share theirs
+				if (/^inline/.test(s.display)) show();
+				else block(show);
 				return;
 			}
 			// A visible checkbox elsewhere already shows this label as its name
@@ -1106,7 +1434,7 @@ function extract(arg: ExtractArg): ViewState {
 			if (cover) {
 				// The title link to the same place is part of the name; other controls are not
 				const href = (el as HTMLAnchorElement).href;
-				const controls = [...cover.querySelectorAll(CONTROLS)].filter(
+				const controls = flatControls(cover).filter(
 					(c) => !c.contains(el) && !(href && (c as HTMLAnchorElement).href === href)
 				);
 				const text = visibleText(cover, new Set(controls));
@@ -1114,11 +1442,14 @@ function extract(arg: ExtractArg): ViewState {
 			}
 			const raw = info.name;
 			const cite = /https?:\/\/(\S+)((?:\s›\s[^\s›]+)*)/.exec(raw);
-			const name = raw
-				.replace(/https?:\/\/\S+(\s›\s[^\s›]+)*( …|\.\.\.)?/g, '')
-				.replace(/(\s*·\s*){2,}/g, ' · ')
-				.replace(/^\s*·\s*|\s*·\s*$/g, '')
-				.trim();
+			const name = counted(
+				el,
+				raw
+					.replace(/https?:\/\/\S+(\s›\s[^\s›]+)*( …|\.\.\.)?/g, '')
+					.replace(/(\s*·\s*){2,}/g, ' · ')
+					.replace(/^\s*·\s*|\s*·\s*$/g, '')
+					.trim()
+			);
 			const href = (el as HTMLAnchorElement).href || '';
 			if (!name) {
 				// A nameless wrapper (role=link) around the real link
@@ -1194,12 +1525,22 @@ function extract(arg: ExtractArg): ViewState {
 		// Buttons and other actionable roles
 		if (tag === 'BUTTON' || tag === 'SUMMARY' || INTERACTIVE_ROLES.has(role)) {
 			if (!onScreen(el, r)) return;
-			let name = nameOf(el);
+			let name = counted(el, nameOf(el));
 			// − / + beside a quantity, icon buttons: say what they do
 			if (!name || /^[-−–+]$/.test(name)) name = stepperName(el, name) || name;
 			if (!name) {
 				const hint = iconHint(el);
 				name = hint ? `(icon: ${hint})` : '(icon)';
+			}
+			const st = states(el);
+			// Size or variant buttons picked by a class: options
+			const picked =
+				tag === 'BUTTON' && !role && !/pressed|selected|checked|expanded|collapsed/.test(st)
+					? choice(el, false)
+					: null;
+			if (picked !== null) {
+				push(`${picked ? '(x)' : '( )'} ${name} ${ref(el)}${st}`, y);
+				return;
 			}
 			const kind =
 				role === 'option'
@@ -1209,7 +1550,7 @@ function extract(arg: ExtractArg): ViewState {
 						: role.startsWith('menuitem')
 							? 'menuitem'
 							: 'button';
-			push(`[${kind} ${quote(shortRepeat(name), 60)} ${ref(el)}${states(el)}]`, y);
+			push(`[${kind} ${quote(shortRepeat(name), 60)} ${ref(el)}${st}]`, y);
 			return;
 		}
 		if (tag !== 'TR') {
@@ -1237,9 +1578,11 @@ function extract(arg: ExtractArg): ViewState {
 			const dialog = mark === 'dialog';
 			flush();
 			const before = lines.length;
-			if (!dialog) chrome++;
+			if (dialog) inDialog++;
+			else chrome++;
 			block(() => kids(el), mark === 'nav' ? 'nav: ' : '');
-			if (!dialog) chrome--;
+			if (dialog) inDialog--;
+			else chrome--;
 			if (dialog) wrapDialog(before, el);
 			return;
 		}
@@ -1281,9 +1624,11 @@ function extract(arg: ExtractArg): ViewState {
 			ps.flexWrap === 'nowrap' &&
 			r.height < 60;
 		if (contents || /^inline/.test(s.display) || flexRow) {
-			if (flexRow) glue = false;
+			// A box of its own on the line (flex item, inline-block): not glued to its neighbours
+			const apart = flexRow || (!contents && s.display !== 'inline');
+			if (apart) glue = false;
 			kids(el);
-			if (flexRow) glue = false;
+			if (apart) glue = false;
 		} else block(() => kids(el));
 	}
 
@@ -1335,6 +1680,30 @@ function extract(arg: ExtractArg): ViewState {
 			}) ?? null
 		);
 	}
+	// Transparent radios, checkboxes and selects laid over a box: the outermost box (up to 4
+	// levels up) they cover, which element() then shows as that control
+	const overlays = new Map<Element, Element>();
+	// (not the hidden-checkbox menu button, which its label shows)
+	for (const control of document.querySelectorAll(
+		'input[type=radio]:not([role=button]), input[type=checkbox]:not([role=button]), select'
+	)) {
+		if (Number(style(control).opacity) > 0.05 || (control as HTMLInputElement).disabled) continue;
+		const r = control.getBoundingClientRect();
+		if (r.width < 12 || r.height < 12) continue;
+		let box: Element | null = null;
+		for (let a = control.parentElement, depth = 0; a && depth < 4; a = a.parentElement, depth++) {
+			const ar = a.getBoundingClientRect();
+			const overlap = area({
+				left: Math.max(r.left, ar.left),
+				top: Math.max(r.top, ar.top),
+				right: Math.min(r.right, ar.right),
+				bottom: Math.min(r.bottom, ar.bottom)
+			});
+			if (overlap < 0.8 * area(ar)) break;
+			box = a;
+		}
+		if (box && !overlays.has(box)) overlays.set(box, control);
+	}
 	modal = findModal();
 	if (modal) {
 		inModal = true;
@@ -1348,6 +1717,9 @@ function extract(arg: ExtractArg): ViewState {
 	}
 	kids(document.body);
 	flush();
+	state.out.loads = !!document.querySelector(
+		'[role=feed], shreddit-feed, faceplate-partial[loading], [data-infinite-scroll], [class*=infinite-scroll]'
+	);
 	return state;
 }
 
@@ -1373,8 +1745,21 @@ extractInPage.toString = () => extractSource;
 
 // ─── Chunks and search (pure) ───────────────────────────────────────────────────────────────
 
-/** A line of the whole page's view, frames inlined and secrets redacted */
-export type ViewLine = { t: string; y: number; pinned?: boolean; dialog?: boolean };
+/**
+ * A line of the whole page's view, frames inlined and secrets redacted. `block`: the top of the
+ * block it belongs to when higher than the line (a card, a comment). Pinned lines (on screen
+ * whatever the scroll) are in a bar at the top of the screen, or `bottom` (a buy bar), or at a
+ * `side` (a stuck sidebar, an app's menu).
+ */
+export type ViewLine = {
+	t: string;
+	y: number;
+	block?: number;
+	pinned?: boolean;
+	bottom?: boolean;
+	side?: boolean;
+	dialog?: boolean;
+};
 
 export type Chunk = {
 	text: string;
@@ -1385,57 +1770,98 @@ export type Chunk = {
 };
 
 const size = (lines: ViewLine[]) => lines.reduce((total, line) => total + line.t.length + 1, 0);
+const FOLD = '--- fold ---';
 
 /**
- * The lines whose top is within `screens` viewport heights from `start`, cut to `maxChars` at
- * a line boundary (whatever does not fit starts the next chunk, so nothing is skipped). The
- * modal dialog always comes first; pinned lines (fixed headers and banners, stuck sticky
- * panels) only in the first chunk, so they are not repeated in every chunk.
+ * The lines whose block starts within `screens` viewport heights from `start`, cut to
+ * `maxChars` between blocks (whatever does not fit starts the next chunk, so nothing is
+ * skipped). The modal dialog always comes first; pinned lines (fixed headers and bars, stuck
+ * sticky panels: on screen now) only in the first chunk, so they are not repeated in every
+ * chunk: a bar at the top first, one at the bottom right before the fold, side panels in page
+ * order with the first screen.
  *
  * Lines come screen by screen, in page order within each screen: a right column visible on
- * the first screen comes before the fold, not after everything on the left. `--- fold ---`
- * marks the end of the screen at `start`, across all columns.
+ * the first screen comes before the fold, not after everything on the left. A line's screen is
+ * that of its block's top, so a card or a comment crossing a screen line stays whole instead of
+ * being torn around the other column. `--- fold ---` marks the end of the screen at `start`.
+ * `loads`: the page loads more when scrolled (a feed), so the end of its lines is not the end.
  */
 export function chunkView(
 	lines: ViewLine[],
-	options: { start: number; vh: number; screens?: number; maxChars?: number; first: boolean }
+	options: {
+		start: number;
+		vh: number;
+		screens?: number;
+		maxChars?: number;
+		first: boolean;
+		loads?: boolean;
+	}
 ): Chunk {
 	const { start, first } = options;
 	const vh = options.vh > 0 ? options.vh : 800;
 	const maxChars = options.maxChars ?? VIEW_MAX_CHARS;
 	let end = start + (options.screens ?? VIEW_SCREENS) * vh;
+	// Blocks too big for one chunk are cut by line (keys must not depend on `start`, or chunks
+	// would skip or repeat lines)
+	const blockSize = new Map<number, number>();
+	for (const line of lines) {
+		if (line.block !== undefined)
+			blockSize.set(line.block, (blockSize.get(line.block) ?? 0) + line.t.length + 1);
+	}
+	/** Where a line belongs; on the first chunk, a block begun above shows its visible rest */
+	const key = (line: ViewLine) => {
+		const top =
+			line.block !== undefined && (blockSize.get(line.block) ?? 0) <= maxChars / 2
+				? line.block
+				: line.y;
+		return first && top < start && line.y >= start ? start : top;
+	};
 	const dialog = lines.filter((line) => line.dialog);
 	const flowing = lines.filter((line) => !line.dialog && !line.pinned);
-	const inRange = (line: ViewLine) => line.y >= start && line.y < end;
-	const pinned = first ? lines.filter((line) => !line.dialog && line.pinned && inRange(line)) : [];
-	const budget = maxChars - size(dialog) - size(pinned);
+	const inRange = (line: ViewLine) => key(line) >= start && key(line) < end;
+	// On screen at `start` (the view drops what is not; this is a guard against a stale capture)
+	const pinned = first
+		? lines.filter(
+				(line) => !line.dialog && line.pinned && line.y >= start - vh && line.y < start + 2 * vh
+			)
+		: [];
+	const budget = maxChars - size(dialog) - size(pinned) - FOLD.length - 1;
 	if (size(flowing.filter(inRange)) > budget) {
-		// Fill by position: the first line that does not fit moves the chunk's end up to it
-		const tops = [...new Set(flowing.filter(inRange).map((line) => line.y))].sort((a, b) => a - b);
+		// Fill by position: the first block that does not fit moves the chunk's end up to it
+		const byKey = new Map<number, number>();
+		for (const line of flowing.filter(inRange))
+			byKey.set(key(line), (byKey.get(key(line)) ?? 0) + line.t.length + 1);
 		let used = 0;
-		for (const [index, top] of tops.entries()) {
-			used += size(flowing.filter((line) => line.y === top));
+		for (const [index, top] of [...byKey.keys()].sort((a, b) => a - b).entries()) {
+			used += byKey.get(top)!;
 			if (used > budget && index > 0) {
 				end = top;
 				break;
 			}
 		}
 	}
-	const screen = (line: ViewLine) =>
-		line.pinned ? 0 : Math.max(0, Math.floor((line.y - start) / vh));
+	const screen = (line: ViewLine) => Math.max(0, Math.floor((key(line) - start) / vh));
 	const body = lines
-		.filter((line) => !line.dialog && (line.pinned ? first && inRange(line) : inRange(line)))
-		.map((line, index) => ({ line, index, screen: screen(line) }))
+		.map((line, index) => ({ line, index }))
+		.filter(({ line }) =>
+			line.pinned ? pinned.includes(line) && line.side : !line.dialog && inRange(line)
+		)
+		.map((entry) => ({ ...entry, screen: entry.line.pinned ? 0 : screen(entry.line) }))
 		.sort((a, b) => a.screen - b.screen || a.index - b.index);
-	const shown = dialog.map((line) => line.t);
-	let fold = false;
+	const shown = [
+		...dialog.map((line) => line.t),
+		...pinned.filter((line) => !line.bottom && !line.side).map((line) => line.t)
+	];
+	const bottom = pinned.filter((line) => line.bottom).map((line) => line.t);
+	let folded = false;
 	for (const { line, screen: at } of body) {
-		if (!fold && at > 0) {
-			fold = true;
-			shown.push('--- fold ---');
+		if (!folded && at > 0) {
+			folded = true;
+			shown.push(...bottom, FOLD);
 		}
 		shown.push(line.t);
 	}
+	if (!folded) shown.push(...bottom);
 	let text = shown.join('\n');
 	if (text.length > maxChars) text = text.slice(0, maxChars - 1) + '…';
 	const left = (list: ViewLine[], from: number, to: number) => {
@@ -1444,12 +1870,16 @@ export function chunkView(
 		const span = Math.max(to, ...tops) - Math.min(from, ...tops);
 		return { screens: Math.max(1, Math.ceil(span / vh)), chars: size(list) };
 	};
-	const below = flowing.filter((line) => line.y >= end);
+	const below = flowing.filter((line) => key(line) >= end);
 	const aboveLines = first && start > 0 ? flowing.filter((line) => line.y < start) : [];
 	return {
 		text,
 		end,
-		more: below.length ? left(below, end, Math.max(...below.map((line) => line.y)) + 1) : null,
+		more: below.length
+			? left(below, end, Math.max(...below.map((line) => line.y)) + 1)
+			: options.loads
+				? { screens: 1, chars: 0 }
+				: null,
 		above: aboveLines.length ? left(aboveLines, 0, start) : null
 	};
 }
@@ -1465,7 +1895,8 @@ export function collapseRepeats(lines: ViewLine[]): ViewLine[] {
 			/\[(?!\w+ ")([^[\]]+?) ((?:f\d+)?e\d+)\](?: \[\1 (?:f\d+)?e\d+\])+/g,
 			(run: string, name: string, ref: string) => `[${name} ${ref}] ×${run.split('] [').length}`
 		);
-	const alone = /^\[(?!\w+ ")([^[\]]+?) (?:f\d+)?e\d+\](?: ×(\d+))?$/;
+	// Alone on its line, or as a list item (thumbnails in a list)
+	const alone = /^((?:- )?\[(?!\w+ ")[^[\]]+?) (?:f\d+)?e\d+\](?: ×(\d+))?$/;
 	const out: ViewLine[] = [];
 	let run: { name: string; first: string; count: number; at: number } | null = null;
 	for (const line of lines) {
@@ -1609,6 +2040,8 @@ export type Capture = {
 	vw: number;
 	scrollY: number;
 	box: { x: number; y: number };
+	/** The page loads more when scrolled (a feed) */
+	loads: boolean;
 	/** Changes when the tab shows another document */
 	doc: string;
 };
@@ -1684,7 +2117,8 @@ export class PageViews {
 		const chunk = chunkView(capture.lines, {
 			start: capture.scrollY,
 			vh: capture.vh,
-			first: true
+			first: true,
+			loads: capture.loads
 		});
 		this.#tab(page).readings[reader] = {
 			doc: capture.doc,
@@ -1718,7 +2152,8 @@ export class PageViews {
 			const step = chunkView(capture.lines, {
 				start: reading.starts[k - 1]!,
 				vh: capture.vh,
-				first: k === 1
+				first: k === 1,
+				loads: capture.loads
 			});
 			if (!step.more) break;
 			reading.starts.push(step.end);
@@ -1731,7 +2166,12 @@ export class PageViews {
 			capture = await this.#capture(page);
 			if (capture.doc !== reading.doc) return this.#current(page, reader);
 		}
-		const result = chunkView(capture.lines, { start, vh: capture.vh, first: wanted === 1 });
+		const result = chunkView(capture.lines, {
+			start,
+			vh: capture.vh,
+			first: wanted === 1,
+			loads: capture.loads
+		});
 		reading.starts.length = wanted;
 		if (result.more) reading.starts.push(result.end);
 		reading.last = wanted;
@@ -1806,6 +2246,7 @@ export class PageViews {
 			vw: top.vw,
 			scrollY: top.scrollY,
 			box: top.box,
+			loads: !!top.loads,
 			doc: `${tab.documents}|${main.url()}`
 		};
 	}
@@ -1889,7 +2330,13 @@ export class PageViews {
 		}
 		const lines: ViewLine[] = [];
 		for (const line of out.lines) {
-			const flags = { ...(line.p ? { pinned: true } : {}), ...(line.d ? { dialog: true } : {}) };
+			const flags = {
+				...(line.b !== undefined ? { block: line.b } : {}),
+				...(line.p ? { pinned: true } : {}),
+				...(line.p === 2 ? { bottom: true } : {}),
+				...(line.p === 3 ? { side: true } : {}),
+				...(line.d ? { dialog: true } : {})
+			};
 			if (line.fr === undefined) {
 				lines.push({ t: line.t, y: line.y, ...flags });
 				continue;
@@ -1903,18 +2350,23 @@ export class PageViews {
 				// about:srcdoc
 			}
 			const height = Math.max(1, line.h ?? 1);
-			// Inside the frame's box, in the parent's coordinates
+			// Inside the frame's box, in the parent's coordinates; a frame small enough is one block
 			const place = (y: number) => line.y + Math.min(height - 1, Math.max(0, y - child.scrollY));
-			lines.push({ t: `[frame${host ? ' ' + host : ''}]`, y: line.y, ...flags });
+			const block = line.b ?? (height <= out.vh * 0.75 ? line.y : undefined);
+			const framed = { ...flags, ...(block !== undefined && !line.p ? { block } : {}) };
+			lines.push({ t: `[frame${host ? ' ' + host : ''}]`, y: line.y, ...framed });
 			for (const inner of child.lines) {
 				lines.push({
 					t: inner.t,
 					y: place(inner.y),
+					...(framed.block !== undefined ? { block: Math.min(framed.block, place(inner.y)) } : {}),
 					...(line.p || inner.pinned ? { pinned: true } : {}),
+					...(line.p === 2 || inner.bottom ? { bottom: true } : {}),
+					...(line.p === 3 || inner.side ? { side: true } : {}),
 					...(line.d || inner.dialog ? { dialog: true } : {})
 				});
 			}
-			lines.push({ t: '[/frame]', y: place(child.lines.at(-1)!.y), ...flags });
+			lines.push({ t: '[/frame]', y: place(child.lines.at(-1)!.y), ...framed });
 		}
 		return lines;
 	}
@@ -2030,6 +2482,24 @@ export class PageViews {
 			const entry = this.#tab(page).frames.get(0);
 			if (!entry || entry.frame.isDetached()) return [];
 			return (await withDeadline(entry.state.evaluate(findUnreffed), EXTRACT_TIMEOUT_MS)) ?? [];
+		});
+	}
+
+	/**
+	 * The ref of what covers a ref's element at its centre (an overlay link over a card title),
+	 * when the views gave it one: what to click instead
+	 */
+	covering(page: Page, ref: string): Promise<string | null> {
+		return this.#exclusive(page, async () => {
+			const element = await this.#resolve(page, ref).catch(() => null);
+			if (!element) return null;
+			const entry = this.#tab(page).frames.get(Number(/^f(\d+)/.exec(ref)?.[1] ?? 0));
+			try {
+				const n = entry ? await withDeadline(entry.state.evaluate(coverOf, element), 3000) : null;
+				return n ? `${ref.replace(/e\d+$/, '')}e${n}` : null;
+			} finally {
+				void element.dispose().catch(() => {});
+			}
 		});
 	}
 
@@ -2170,6 +2640,28 @@ function hitTest(s: ViewState, p: { x: number; y: number }): Hit {
 		if (n) return { tag, n, rect: rectOf(node), frame: null };
 	}
 	return { tag, n: null, rect: rectOf(el), frame: null };
+}
+
+/** Runs in the frame (isolated world): the ref number of what covers el's centre, if any */
+function coverOf(s: ViewState, node: Node): number | null {
+	const el = node as Element;
+	const r = el.getBoundingClientRect();
+	const x = r.left + r.width / 2;
+	const y = r.top + r.height / 2;
+	if (r.width < 1 || r.height < 1 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+		return null;
+	const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
+	if (!hit || hit === el || el.contains(hit)) return null;
+	for (
+		let a: Element | null = hit;
+		a;
+		a = a.parentElement ?? ((a.getRootNode() as ShadowRoot).host || null)
+	) {
+		if (a === el) return null;
+		const n = s.ids.get(a);
+		if (n) return n;
+	}
+	return null;
 }
 
 /** Runs in the frame (isolated world): viewport boxes of the visible elements with these refs */

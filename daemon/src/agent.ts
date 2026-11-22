@@ -88,10 +88,14 @@ function locatorTarget(locator: Locator): Target {
 	};
 }
 
-/** `redactor`: what the page says about a failed click goes through it (secrets typed there) */
+/**
+ * `redactor`: what the page says about a failed click goes through it (secrets typed there);
+ * `cover`: the ref of what covers the element, to name in that message
+ */
 function elementTarget(
 	element: ElementHandle,
-	redactor: (text: string) => Promise<string>
+	redactor: (text: string) => Promise<string>,
+	cover?: () => Promise<string | null>
 ): Target {
 	const timeout = ACTION_TIMEOUT_MS;
 	const click = async (double: boolean) => {
@@ -102,7 +106,8 @@ function elementTarget(
 		await explainTimeout(
 			element,
 			() => (double ? element.dblclick(options) : element.click(options)),
-			redactor
+			redactor,
+			cover
 		);
 	};
 	return {
@@ -129,7 +134,8 @@ function elementTarget(
 async function explainTimeout(
 	element: ElementHandle,
 	run: () => Promise<void>,
-	redactor: (text: string) => Promise<string>
+	redactor: (text: string) => Promise<string>,
+	cover?: () => Promise<string | null>
 ): Promise<void> {
 	try {
 		await run();
@@ -137,9 +143,12 @@ async function explainTimeout(
 		if (toRpcError(cause).code !== 'TIMEOUT') throw cause;
 		const why = await withTimeout(element.evaluate(obstruction), 3000, null);
 		if (!why) throw cause;
+		const ref = why.startsWith('covered by') && cover ? await cover().catch(() => null) : null;
+		const hint = why.endsWith(ESCAPE_HINT) ? ESCAPE_HINT : '';
+		const what = await redactor(why.slice(0, why.length - hint.length));
 		throw new RpcFailure(
 			'TIMEOUT',
-			`The click did not happen: the element is ${await redactor(why)}. Close or use that first, then take a new view.`
+			`The click did not happen: the element is ${what}${ref ? `, ${ref} in the view` : ''}${hint}. Close or use that first, then take a new view.`
 		);
 	}
 }
@@ -172,6 +181,8 @@ export function freePoint(el: Element): { x: number; y: number } | null {
 	}
 	return null;
 }
+
+const ESCAPE_HINT = '; pressing Escape usually closes it';
 
 /** Runs in the page: what keeps a click from reaching `el`, briefly, or null */
 export function obstruction(el: Element): string | null {
@@ -222,7 +233,12 @@ export function obstruction(el: Element): string | null {
 			break;
 		}
 	}
-	return `covered by ${describe(what)}${container ? ` (in ${describe(container)})` : ''}`;
+	// A suggestions list or a menu left open: Escape usually closes it (ESCAPE_HINT's words: this
+	// runs in the page, which cannot see that constant)
+	const popup = /^(listbox|menu|option|menuitem|tooltip)$/.test(
+		[container, what].map((a) => a?.getAttribute('role') || '').find(Boolean) || ''
+	);
+	return `covered by ${describe(what)}${container ? ` (in ${describe(container)})` : ''}${popup ? '; pressing Escape usually closes it' : ''}`;
 }
 
 /** Collects what the guard needs about an element; runs inside the page (isolated world) */
@@ -757,8 +773,10 @@ export class Agent {
 	/** A ref from the tab's page view: the very element it was given to, or STALE_REF */
 	async #locate(page: Page, ref: string): Promise<Target> {
 		const hosts = this.#guard.extraPaymentHosts;
-		return elementTarget(await this.#views.resolve(page, ref), async (text) =>
-			redact(text, await secretValues(page, hosts))
+		return elementTarget(
+			await this.#views.resolve(page, ref),
+			async (text) => redact(text, await secretValues(page, hosts)),
+			() => this.#views.covering(page, ref)
 		);
 	}
 

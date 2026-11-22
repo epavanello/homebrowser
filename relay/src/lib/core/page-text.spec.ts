@@ -54,6 +54,9 @@ describe('page text: what the agent reads', () => {
 	});
 
 	test('a search says how many lines matched', () => {
+		expect(moreLine(page({ more: { screens: 1, chars: 0 } }))).toBe(
+			'The page may load more below: browser_read({ page: 2 }) scrolls there.'
+		);
 		expect(moreLine(page({ page: 0, find: { query: 'pay', matches: 0, shown: 0 } }))).toBe(
 			'No line matches "pay" on this page.'
 		);

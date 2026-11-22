@@ -92,7 +92,10 @@ export type PageView = {
 	view: string;
 	/** Which chunk of the page this is, from the reading position (1 = the current screen); 0: a `find` result */
 	page: number;
-	/** What is left below this chunk; null when it reaches the end of the page */
+	/**
+	 * What is left below this chunk; null when it reaches the end of the page. `chars` 0: nothing
+	 * yet, but the page loads more when scrolled (a feed)
+	 */
 	more: { screens: number; chars: number } | null;
 	/** Content above the reading position (the page was scrolled), on the first chunk only */
 	above: { screens: number; chars: number } | null;

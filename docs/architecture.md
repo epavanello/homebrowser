@@ -36,14 +36,19 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
 - **Agent page views** (`daemon/src/view.ts`): only what is actually rendered on screen
   (computed visibility, boxes, clipping by overflow:hidden ancestors, inert, open shadow roots;
   aria-hidden is not invisibility: sites draw visible prices inside it next to a 1px
-  screen-reader copy), as short pseudo-markdown with refs on interactive elements: `[Link →
+  screen-reader copy, which the view prefers when the drawn pieces read wrong, like Amazon's
+  "495⁰⁰"; old prices struck through read `~~559,00 €~~`), as short pseudo-markdown with refs on interactive elements: `[Link →
   host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7 required]`, `[slider
   "Price" = 20 min=0 max=143 e8]`, `(x) Radio`, `[x] Checkbox`, `f1e3` inside iframes. Clickable
   elements without a role (handlers, tabindex, the outermost pointer cursor, card-sized) get a
-  ref too, named by their text, with their selected/checked state. A modal (aria-modal, a modal
-  `<dialog>`, a dialog-like overlay over the middle of the screen) comes first; lines come screen
-  by screen, so a right column on the first screen is before the fold; stuck sticky panels and
-  fixed bars are shown in the first chunk only. Actions and navigations settle first (the DOM
+  ref too, named by their text, with their selected/checked state; variant pickers (a hidden or
+  transparent radio under a card, cards framed apart, buttons with a "selected" class) read as
+  `(x)` / `( )` options. A modal (aria-modal, a modal `<dialog>`, a dialog-like overlay over the
+  middle of the screen) comes first; lines come screen by screen, each block (a card, a comment)
+  on the screen of its top, so a right column on the first screen is before the fold and a card
+  crossing the fold is not torn; fixed bars and stuck sticky panels are shown in the first chunk
+  only, and only what of them is on screen and not covered (top bars first, bottom bars just
+  before the fold). Actions and navigations settle first (the DOM
   quiet for 500 ms, at most 3 s, 4 s after a navigation), so late content such as cookie banners is in the view; a click
   that cannot happen says what covers its target. `browser_screenshot({ marks: true })` labels
   each ref of the latest view on the image (drawn in a closed shadow root from the isolated

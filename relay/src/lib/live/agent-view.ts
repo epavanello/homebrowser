@@ -105,7 +105,9 @@ export function viewStats(page: PageView, text: string): ViewStats {
 		tokens: Math.ceil(chars / 4),
 		chunk,
 		more: page.more
-			? `~${page.more.screens} screen${page.more.screens === 1 ? '' : 's'} (~${number.format(page.more.chars)} chars) below`
+			? page.more.chars === 0
+				? 'may load more below'
+				: `~${page.more.screens} screen${page.more.screens === 1 ? '' : 's'} (~${number.format(page.more.chars)} chars) below`
 			: null
 	};
 }

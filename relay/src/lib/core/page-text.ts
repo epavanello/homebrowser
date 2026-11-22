@@ -24,6 +24,10 @@ export function moreLine(page: PageView): string {
 	}
 	if (!page.more) return '';
 	const { screens, chars } = page.more;
+	// Nothing below yet, but the page loads more when scrolled (a feed)
+	if (chars === 0) {
+		return `The page may load more below: browser_read({ page: ${page.page + 1} }) scrolls there.`;
+	}
 	return `More below: ~${screens} screen${screens === 1 ? '' : 's'} (~${chars} chars). browser_read({ page: ${page.page + 1} }) to continue, or browser_read({ find: "…" }) to search.`;
 }
 

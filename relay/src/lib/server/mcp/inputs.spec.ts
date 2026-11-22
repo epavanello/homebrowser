@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { chunkNumber } from './inputs.ts';
+import { chunkNumber, flag } from './inputs.ts';
 
 describe('tool inputs', () => {
 	const schema = z.object({ page: chunkNumber.optional() });
@@ -24,5 +24,17 @@ describe('tool inputs', () => {
 			minimum: 1,
 			maximum: 1000
 		});
+	});
+
+	test('a flag given as "true" / "false" is taken as the boolean; the schema stays boolean', () => {
+		const flags = z.object({ marks: flag.optional() });
+		expect(flags.parse({ marks: true })).toEqual({ marks: true });
+		expect(flags.parse({ marks: 'true' })).toEqual({ marks: true });
+		expect(flags.parse({ marks: ' False ' })).toEqual({ marks: false });
+		expect(flags.parse({})).toEqual({});
+		for (const marks of ['yes', '', 1, null]) {
+			expect(flags.safeParse({ marks }).success, JSON.stringify(marks)).toBe(false);
+		}
+		expect(z.toJSONSchema(flags, { io: 'input' }).properties?.marks).toEqual({ type: 'boolean' });
 	});
 });

@@ -306,3 +306,93 @@ test('refs of a view, once each, frames included', () => {
 		['e1', 'e2', 'f1e3']
 	);
 });
+
+test('chunks: a block crossing the screen line stays whole, on the screen of its top', () => {
+	const page: ViewLine[] = [
+		{ t: 'card A', y: 600 },
+		{ t: 'card B title', y: 700, block: 690 },
+		{ t: 'card B tail', y: 950, block: 690 },
+		{ t: 'card C', y: 1000 },
+		{ t: 'related 1', y: 100 },
+		{ t: 'related 9', y: 820 }
+	];
+	const chunk = chunkView(page, { start: 0, vh: 800, first: true });
+	assert.deepEqual(chunk.text.split('\n'), [
+		'card A',
+		'card B title',
+		'card B tail',
+		'related 1',
+		'--- fold ---',
+		'card C',
+		'related 9'
+	]);
+	// The next chunk does not repeat the block; scrolled into it, the first chunk shows its rest
+	const next = chunkView(page, { start: 900, vh: 800, first: false });
+	assert.doesNotMatch(next.text, /card B/);
+	const scrolled = chunkView(page, { start: 900, vh: 800, first: true });
+	assert.match(scrolled.text, /^card B tail\ncard C/);
+});
+
+test('chunks: pinned bars at the top first, at the bottom before the fold, side panels in place', () => {
+	const page: ViewLine[] = [
+		{ t: 'header', y: 0, pinned: true },
+		{ t: 'main 1', y: 100 },
+		{ t: 'buy bar', y: 740, pinned: true, bottom: true },
+		{ t: 'main 2', y: 900 },
+		{ t: 'sidebar', y: 120, pinned: true, side: true }
+	];
+	const chunk = chunkView(page, { start: 0, vh: 800, first: true });
+	assert.deepEqual(chunk.text.split('\n'), [
+		'header',
+		'main 1',
+		'sidebar',
+		'buy bar',
+		'--- fold ---',
+		'main 2'
+	]);
+	const short = chunkView(page.slice(0, 3), { start: 0, vh: 800, first: true });
+	assert.equal(short.text, 'header\nmain 1\nbuy bar');
+});
+
+test('chunks: cuts never lose text, the fold marker and pinned lines count in the size', () => {
+	const page: ViewLine[] = [
+		{ t: 'bar', y: 0, pinned: true },
+		...Array.from({ length: 60 }, (_, i) => ({ t: `${i} ${'x'.repeat(95)}`, y: 100 * i + 10 }))
+	];
+	const seen: string[] = [];
+	let start = 0;
+	for (let n = 0; n < 20; n++) {
+		const chunk = chunkView(page, { start, vh: 800, first: n === 0, maxChars: 1000 });
+		assert.ok(chunk.text.length <= 1000, `chunk ${n}: ${chunk.text.length}`);
+		assert.doesNotMatch(chunk.text, /…/);
+		seen.push(...chunk.text.split('\n').filter((line) => /^\d+ /.test(line)));
+		if (!chunk.more) break;
+		start = chunk.end;
+	}
+	assert.deepEqual(
+		seen.map((line) => Number(line.split(' ')[0])),
+		Array.from({ length: 60 }, (_, i) => i)
+	);
+});
+
+test('chunks: a page that loads more when scrolled says so at its end', () => {
+	const page = lines(5, 100);
+	assert.equal(chunkView(page, { start: 0, vh: 800, first: true }).more, null);
+	assert.deepEqual(chunkView(page, { start: 0, vh: 800, first: true, loads: true }).more, {
+		screens: 1,
+		chars: 0
+	});
+});
+
+test('repeats: thumbnails as list items collapse too', () => {
+	const page: ViewLine[] = [
+		{ t: '- [Bambu Lab X2D e6]', y: 0 },
+		{ t: '- [Bambu Lab X2D e7]', y: 0 },
+		{ t: '- [Bambu Lab X2D e8]', y: 0 },
+		{ t: '# Bambu Lab X2D', y: 40 }
+	];
+	assert.deepEqual(
+		collapseRepeats(page).map((line) => line.t),
+		['- [Bambu Lab X2D e6] ×3', '# Bambu Lab X2D']
+	);
+});

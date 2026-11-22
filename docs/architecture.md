@@ -33,12 +33,26 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
   `navigator.webdriver`, evaluation in isolated worlds). Used with `launchPersistentContext`
   (persistent profile) and `viewport: null`, so the window _is_ the viewport and there is no
   inconsistent emulation. On Xvfb it runs with `--kiosk`.
-- **Agent snapshots**: Playwright's `page.ariaSnapshot({ mode: 'ai' })`, with stable refs (`e12`,
-  `f1e3` inside iframes) resolved by `page.getByRef()`. This is the same format as the official
-  Playwright MCP server, which models handle well.
+- **Agent page views** (`daemon/src/view.ts`): only what is actually rendered on screen
+  (computed visibility, boxes, clipping by overflow:hidden ancestors, aria-hidden/inert, open
+  shadow roots; a modal dialog first), as short pseudo-markdown with refs on interactive
+  elements: `[Link → host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7
+  required]`, `f1e3` inside iframes. **Why not the accessibility snapshot**
+  (`page.ariaSnapshot({ mode: 'ai' })`, the official Playwright MCP format): on a search results
+  page it was 30–46k characters, mostly tracking URLs and wrapper nodes, and got truncated; the
+  page view of the same page is about 4.5k. **Why not innerText**: compact, but nothing to act on,
+  so models guessed URLs. The extractor runs in patchright's isolated world; refs live in a state
+  object of that world, reached through a handle the daemon holds, so the DOM is never marked. A
+  ref keeps its number for the life of the document and numbers continue across documents, so a
+  ref from a page the tab has left is stale instead of naming another element.
+- **Incremental reading**: every action returns the first ~4 screens from the scroll position
+  (at most ~8,000 characters) and says what is left; `browser_read({ page })` scrolls the real
+  page to the next chunk (lazy and infinite lists load, as for a person) and `browser_read({ find
+  })` searches the whole view. Tabs idle for 30 minutes are closed at the next request, and at
+  most 8 stay open; never the active tab, a tab with a pending approval or a running script's.
 - **Camoufox**: rejected as the default because it is Firefox (Juggler protocol, no CDP, so no
   `Page.startScreencast` and no `Input.dispatch*`), and the live view is central to the project.
-- **Lightpanda**: not included. `browser_read` already covers fast reads on the same browser,
+- **Lightpanda**: not included. Page views already cover fast reads on the same browser,
   keeping cookies and IP. A second engine would double the attack surface for a small gain. It
   can be added later as a separate tool.
 - **Managed Chrome policies** (`daemon/docker/chrome-policy.json`): no saved passwords or cards,
@@ -137,7 +151,7 @@ right thing for either. Both modes read the same `.env`.
 
 ## 10. Plugins: scripts in a sandbox, operations in the daemon
 
-Reading a site step by step (snapshot, click, snapshot) costs the model a lot of context and is
+Reading a site step by step (view, click, view) costs the model a lot of context and is
 the same every time. A **plugin** is a saved script that does a whole task (read a feed, search,
 extract a list) and returns JSON. Agents find them (`plugin_search`, `plugin_describe`), run them
 (`plugin_run`), write them (`script_run` to try code, `plugin_save` to store a version) and
@@ -157,7 +171,7 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   chain of steps checked against a short list of Playwright methods (`daemon/src/locators.ts`;
   no `evaluate`, frames or `internal:` selectors). Actions go through `Agent.act`, so **the guard
   decides exactly as for the agent's own clicks**, and sensitive ones are parked for the owner.
-  Reads are redacted like snapshots. A relay that is compromised can send these operations
+  Reads are redacted like page views. A relay that is compromised can send these operations
   directly, without the runner: it gains nothing beyond what the agent tools already allow, which
   is why the checks live in the daemon and the sandbox is only a convenience.
 - **A run has its own tab and its hosts.** The first operation opens a tab, brought to the front

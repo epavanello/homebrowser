@@ -44,11 +44,12 @@ Two parts in one repo:
 - **Several machines per account.** Each machine has its own daemon token, shown once. An MCP
   client starts on the machine chosen at OAuth consent; `machine_list` lists machines and
   `machine_switch` changes the active one.
-- **13 browser tools**: `browser_navigate`, `browser_snapshot` (accessibility tree with refs like
-  `[ref=e12]`), `browser_click`, `browser_type`, `browser_select`, `browser_press`,
-  `browser_scroll`, `browser_wait`, `browser_read` (page text), `browser_screenshot`,
+- **13 browser tools**: `browser_navigate`, `browser_snapshot` (the page view: only what is
+  rendered on screen, as short markdown with refs like `[button "Search" e12]`), `browser_click`,
+  `browser_type`, `browser_select`, `browser_press`, `browser_scroll`, `browser_wait`,
+  `browser_read` (the next screens of a long page, or a search through it), `browser_screenshot`,
   `browser_tabs`, `browser_handoff`, `browser_approval`, `browser_live`. Every action returns the
-  updated page.
+  updated view. Tabs left idle for 30 minutes are closed (at most 8 open).
 - **Plugins**: saved scripts that do a whole task on a site (read a feed, search, extract a list)
   and return JSON, instead of the model reading pages step by step. Agents write them with the
   Playwright API they already know (`page.getByRole(…).click()`,
@@ -73,8 +74,8 @@ Two parts in one repo:
   paste, view zoom (also by pinching), "Fit the page to my screen", full screen, the page zoom of
   the machine's browser and the keys phones lack (Esc, Tab, Enter, arrows). Fit and page zoom
   last while someone watches and come back after a reconnect.
-- **Secrets never reach the model**: password, card and one-time-code values are redacted from
-  snapshots and page text and masked in screenshots.
+- **Secrets never reach the model**: password, card and one-time-code values are never shown in
+  page views, redacted from all page text and masked in screenshots.
 - **The profile stays on your machine**, with Chrome set to save no passwords or cards, no sync
   and no downloads.
 - **Public landing page** at `/` for signed-out visitors, with `robots.txt`, `sitemap.xml` and

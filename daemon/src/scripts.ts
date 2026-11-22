@@ -4,7 +4,7 @@
  * data and goes through the same checks as the agent's tools:
  * - actions (click, fill, press, select, goto) go through `Agent.act`, so the guard decides and
  *   sensitive ones are parked for the owner exactly like the agent's;
- * - reads are redacted like snapshots (secrets the owner typed never leave);
+ * - reads are redacted like page views (secrets the owner typed never leave);
  * - a run has its own tab and a list of hosts: it navigates and records responses only there;
  * - recorded responses expose url, status and the JSON body (redacted). No headers, no cookies,
  *   no requests of its own, nothing from authentication endpoints.
@@ -157,6 +157,7 @@ export class Scripts {
 		}
 		run.lastUsed = Date.now();
 		const page = await this.#page(run);
+		this.#browser.touch(run.tabId);
 		if (op.op !== 'goto') this.#inScope(run, page);
 		return this.#dispatch(run, page, op);
 	}
@@ -167,6 +168,7 @@ export class Scripts {
 		this.#runs.delete(run.id);
 		for (const wake of run.waiters) wake();
 		await this.#uploads.end(run.id);
+		if (run.tabId) this.#browser.release(run.tabId);
 		if (run.tabId && this.#browser.tabs().some((tab) => tab.id === run.tabId)) {
 			await this.#browser.closeTab(run.tabId).catch(() => {});
 		}
@@ -190,6 +192,8 @@ export class Scripts {
 		run.returnTo = this.#browser.activeId;
 		const page = await this.#browser.newTab();
 		run.tabId = this.#browser.idOf(page)!;
+		// Never closed as idle while the run lives (an approval can keep it waiting)
+		this.#browser.hold(run.tabId);
 		// A background tab is throttled: no animation frames, no intersection observers, so
 		// infinite feeds never load more and hovers time out. The run's tab is the visible one.
 		await this.#browser.front(page);
@@ -236,7 +240,7 @@ export class Scripts {
 		});
 		const chain = (value: unknown): LocatorChain => validateChain(value);
 		const act = (action: Parameters<Agent['act']>[0]) =>
-			this.#agent.act(action, tabId, { snapshot: false }).then((result) => fromAct(result, page));
+			this.#agent.act(action, tabId, { view: false }).then((result) => fromAct(result, page));
 
 		switch (op.op) {
 			case 'goto': {

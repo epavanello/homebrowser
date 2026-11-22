@@ -1,26 +1,28 @@
 /**
- * Agent-facing operations: snapshot, read, screenshot and actions (`act`), each one passed
- * through the guard first. Actions the guard wants confirmed are parked here under a random
- * `pendingId` with the exact action and a fingerprint of the page; `confirm` runs only that
- * action, and only if the page still matches.
+ * Agent-facing operations: page views (`snapshot`, `read`), screenshots and actions (`act`),
+ * each action passed through the guard first. Actions the guard wants confirmed are parked here
+ * under a random `pendingId` with the exact action and a fingerprint of the page; `confirm` runs
+ * only that action, and only if the page still matches.
+ *
+ * Every agent request first closes tabs left idle too long (and the least recently used ones
+ * over the tab limit); the result names them.
  */
 import { randomUUID } from 'node:crypto';
-import type { Locator, Page } from 'patchright';
-import {
-	MAX_READ_CHARS,
-	MAX_SNAPSHOT_CHARS,
-	type Action,
-	type ActionReview,
-	type LocatorChain,
-	type ActResult,
-	type PageSnapshot,
-	type ReadResult,
-	type ScreenshotResult
+import type { ElementHandle, Locator, Page } from 'patchright';
+import type {
+	Action,
+	ActionReview,
+	LocatorChain,
+	ActResult,
+	PageView,
+	ReadParams,
+	ScreenshotResult
 } from 'protocol';
 import { withTimeout, type HomeBrowser } from './browser.ts';
 import { RpcFailure } from './errors.ts';
 import { buildLocator } from './locators.ts';
-import { redact, screenshotMask, secretValues } from './secrets.ts';
+import { screenshotMask } from './secrets.ts';
+import { PageViews, type ViewResult } from './view.ts';
 import {
 	assessElementAction,
 	assessNavigation,
@@ -41,6 +43,56 @@ type Pending = {
 	url: string;
 	createdAt: number;
 };
+
+/** What an action needs of its target: a script's locator, or the element behind a view ref */
+type Target = {
+	facts(): Promise<ElementFacts | null>;
+	click(double: boolean): Promise<void>;
+	/** Key by key, like a person: some sites ignore values set in one go */
+	type(text: string, append: boolean): Promise<void>;
+	select(values: string[]): Promise<void>;
+	press(key: string): Promise<void>;
+	reveal(timeout: number): Promise<void>;
+	box(): Promise<{ x: number; y: number; width: number; height: number } | null>;
+	release(): void;
+};
+
+function locatorTarget(locator: Locator): Target {
+	const timeout = ACTION_TIMEOUT_MS;
+	return {
+		facts: () => locator.evaluate(collectFacts, undefined, { timeout }).catch(() => null),
+		click: (double) => (double ? locator.dblclick({ timeout }) : locator.click({ timeout })),
+		async type(text, append) {
+			await locator.click({ timeout });
+			if (!append) await locator.fill('', { timeout });
+			await locator.pressSequentially(text, { delay: 20, timeout: 30_000 });
+		},
+		select: async (values) => void (await locator.selectOption(values, { timeout })),
+		press: (key) => locator.press(key, { timeout }),
+		reveal: (ms) => locator.scrollIntoViewIfNeeded({ timeout: ms }),
+		box: () => locator.boundingBox(),
+		release: () => {}
+	};
+}
+
+function elementTarget(element: ElementHandle): Target {
+	const timeout = ACTION_TIMEOUT_MS;
+	return {
+		facts: () =>
+			withTimeout(element.evaluate(collectFacts as (el: Node) => ElementFacts), timeout, null),
+		click: (double) => (double ? element.dblclick({ timeout }) : element.click({ timeout })),
+		async type(text, append) {
+			await element.click({ timeout });
+			if (!append) await element.fill('', { timeout });
+			await element.type(text, { delay: 20, timeout: 30_000 });
+		},
+		select: async (values) => void (await element.selectOption(values, { timeout })),
+		press: (key) => element.press(key, { timeout }),
+		reveal: (ms) => element.scrollIntoViewIfNeeded({ timeout: ms }),
+		box: () => element.boundingBox(),
+		release: () => void element.dispose().catch(() => {})
+	};
+}
 
 /** Collects what the guard needs about an element; runs inside the page (isolated world) */
 function collectFacts(el: Element): ElementFacts {
@@ -106,6 +158,7 @@ function collectFacts(el: Element): ElementFacts {
 export class Agent {
 	#browser: HomeBrowser;
 	#guard: GuardConfig;
+	#views: PageViews;
 	#pending = new Map<string, Pending>();
 	/** One action at a time: interleaved clicks on one page are never what anyone wants */
 	#queue: Promise<unknown> = Promise.resolve();
@@ -114,6 +167,7 @@ export class Agent {
 		this.#browser = browser;
 		const { blockedHosts, extraConfirmWords, extraPaymentHosts } = browser.config;
 		this.#guard = { blockedHosts, extraConfirmWords, extraPaymentHosts };
+		this.#views = new PageViews(extraPaymentHosts);
 	}
 
 	#serial<T>(task: () => Promise<T>): Promise<T> {
@@ -124,37 +178,58 @@ export class Agent {
 
 	// ─── Reading ────────────────────────────────────────────────────────────────────────
 
-	async snapshot(tabId?: string): Promise<PageSnapshot> {
+	/** The view from the current scroll position (it becomes the reading position) */
+	async snapshot(tabId?: string): Promise<PageView> {
+		const closedTabs = await this.#housekeep(tabId);
 		const page = this.#browser.page(tabId);
+		return this.#view(page, closedTabs, () => this.#views.current(page));
+	}
+
+	/**
+	 * The next chunk of the page from the reading position (scrolling the real page there), the
+	 * chunk `page`, or the lines matching `find`.
+	 */
+	async read(params: ReadParams): Promise<PageView> {
+		const { tabId } = params;
+		const find = typeof params.find === 'string' ? params.find.trim().slice(0, 200) : '';
+		const number = typeof params.page === 'number' ? params.page : undefined;
+		if (number !== undefined && (!Number.isInteger(number) || number < 1 || number > 1000)) {
+			throw new RpcFailure('BAD_INPUT', 'page is a chunk number: 1, 2, 3…');
+		}
+		const closedTabs = await this.#housekeep(tabId);
+		const page = this.#browser.page(tabId);
+		if (find) return this.#view(page, closedTabs, () => this.#views.find(page, find));
+		// Scrolling moves the page under any action in flight: one at a time
+		return this.#serial(() => this.#view(page, closedTabs, () => this.#views.chunk(page, number)));
+	}
+
+	async #view(
+		page: Page,
+		closedTabs: string[],
+		make: () => Promise<ViewResult>
+	): Promise<PageView> {
 		await page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
-		const secrets = await secretValues(page, this.#guard.extraPaymentHosts);
-		let snapshot = redact(await page.ariaSnapshot({ mode: 'ai', timeout: 15_000 }), secrets);
-		const truncated = snapshot.length > MAX_SNAPSHOT_CHARS;
-		if (truncated) snapshot = snapshot.slice(0, MAX_SNAPSHOT_CHARS);
+		const view = await make();
 		const state = await this.#browser.state();
 		return {
 			tabId: this.#browser.idOf(page)!,
 			url: page.url(),
 			title: await withTimeout(page.title(), 3000, ''),
-			snapshot,
-			truncated,
+			...view,
+			closedTabs,
 			tabs: state.tabs
 		};
 	}
 
-	async read(tabId?: string): Promise<ReadResult> {
-		const page = this.#browser.page(tabId);
-		const secrets = await secretValues(page, this.#guard.extraPaymentHosts);
-		let text = redact(await page.evaluate(() => document.body?.innerText ?? ''), secrets);
-		text = text.replace(/\n{3,}/g, '\n\n').trim();
-		const truncated = text.length > MAX_READ_CHARS;
-		return {
-			tabId: this.#browser.idOf(page)!,
-			url: page.url(),
-			title: await withTimeout(page.title(), 3000, ''),
-			text: truncated ? text.slice(0, MAX_READ_CHARS) : text,
-			truncated
-		};
+	/**
+	 * The agent is using `tabId` (default: the active tab): it is touched, then tabs idle too long
+	 * are closed, except those with a pending approval.
+	 */
+	async #housekeep(tabId?: string): Promise<string[]> {
+		this.#browser.touch(tabId);
+		const keep = [...this.#pending.values()].map((pending) => pending.tabId);
+		if (tabId) keep.push(tabId);
+		return this.#browser.closeIdle(keep);
 	}
 
 	async screenshot(tabId?: string, fullPage = false): Promise<ScreenshotResult> {
@@ -172,9 +247,9 @@ export class Agent {
 
 	// ─── Acting ─────────────────────────────────────────────────────────────────────────
 
-	/** `snapshot: false` (scripts): the result carries no page snapshot */
-	act(action: Action, tabId?: string, options: { snapshot?: boolean } = {}): Promise<ActResult> {
-		return this.#serial(() => this.#act(action, tabId, false, options.snapshot ?? true));
+	/** `view: false` (scripts): the result carries no page view and no tab is closed */
+	act(action: Action, tabId?: string, options: { view?: boolean } = {}): Promise<ActResult> {
+		return this.#serial(() => this.#act(action, tabId, false, options.view ?? true));
 	}
 
 	/** Runs `task` in the action queue: scripts' own steps never interleave with agent actions */
@@ -190,7 +265,7 @@ export class Agent {
 	upload(chain: LocatorChain, paths: string[], tabId: string): Promise<ActResult> {
 		return this.#serial(async () => {
 			const page = this.#browser.page(tabId);
-			const target = await this.#locateChain(page, chain);
+			const target = await this.#findChain(page, chain);
 			const facts = await target
 				.evaluate(collectFacts, undefined, { timeout: ACTION_TIMEOUT_MS })
 				.catch(() => null);
@@ -217,7 +292,7 @@ export class Agent {
 			if (page.url() !== pending.url) {
 				throw new RpcFailure(
 					'STALE_REF',
-					'The page changed since the approval was asked. Take a new snapshot and try again.'
+					'The page changed since the approval was asked. Take a new view (browser_snapshot) and try again.'
 				);
 			}
 			return this.#act(pending.action, pending.tabId, true, true);
@@ -241,18 +316,23 @@ export class Agent {
 		action: Action,
 		tabId: string | undefined,
 		approved: boolean,
-		withSnapshot: boolean
+		withView: boolean
 	): Promise<ActResult> {
-		const done = (page: Page, note?: string): Promise<ActResult> =>
-			withSnapshot
-				? this.#done(page, note)
-				: Promise.resolve({ status: 'done', page: null, ...(note ? { note } : {}) });
 		for (const [id, pending] of this.#pending) {
 			if (Date.now() - pending.createdAt > PENDING_TTL_MS) this.#pending.delete(id);
 		}
+		// Scripts' steps (no view) leave other tabs alone; the agent's requests tidy up first
+		const closedTabs = withView ? await this.#housekeep(tabId) : [];
+		const done = async (page: Page, note?: string): Promise<ActResult> => {
+			if (!withView) return { status: 'done', page: null, ...(note ? { note } : {}) };
+			// A new tab may have pushed the count over the limit
+			const closed = [...closedTabs, ...(await this.#housekeep(this.#browser.idOf(page)))];
+			const view = await this.#view(page, closed, () => this.#views.current(page));
+			return { status: 'done', page: view, ...(note ? { note } : {}) };
+		};
 
 		// Tab management and navigation do not need a target element
-		if (action.kind === 'tab') return this.#tabAction(action);
+		if (action.kind === 'tab') return this.#tabAction(action, done);
 		const page = this.#browser.page(tabId);
 		const resolvedTab = this.#browser.idOf(page)!;
 
@@ -282,8 +362,14 @@ export class Agent {
 			return done(page);
 		}
 		if (action.kind === 'scroll') {
-			const target = action.ref ? await this.#locate(page, action.ref) : null;
-			if (target) await target.scrollIntoViewIfNeeded({ timeout: ACTION_TIMEOUT_MS });
+			if (action.ref) {
+				const target = await this.#locate(page, action.ref);
+				try {
+					await target.reveal(ACTION_TIMEOUT_MS);
+				} finally {
+					target.release();
+				}
+			}
 			const { width, height } = await this.#browser.viewport();
 			const pages = action.pages ?? 1;
 			const dx = action.direction === 'left' ? -width : action.direction === 'right' ? width : 0;
@@ -303,73 +389,71 @@ export class Agent {
 				: action.locator
 					? await this.#locateChain(page, action.locator)
 					: await this.#locate(page, action.ref);
-		const facts = target
-			? await target
-					.evaluate(collectFacts, undefined, { timeout: ACTION_TIMEOUT_MS })
-					.catch(() => null)
-			: await page
-					.evaluate(() => {
-						// The focused element, for Enter
-						const active = document.activeElement;
-						return active && active !== document.body ? true : null;
-					})
-					.then(async (hasFocus) =>
-						hasFocus
-							? page
-									.locator('*:focus')
-									.first()
-									.evaluate(collectFacts)
-									.catch(() => null)
-							: null
-					);
-		if (!approved) {
-			const pageUrl = new URL(page.url());
-			const verdict: Verdict = assessElementAction(
-				action,
-				facts,
-				{ url: page.url(), host: pageUrl.host },
-				this.#guard
-			);
-			if (verdict.verdict === 'block') return { status: 'blocked', reason: verdict.reason };
-			if (verdict.verdict === 'confirm') {
-				const pendingId = randomUUID();
-				this.#pending.set(pendingId, {
-					tabId: resolvedTab,
+		try {
+			const facts = target
+				? await target.facts()
+				: await page
+						.evaluate(() => {
+							// The focused element, for Enter
+							const active = document.activeElement;
+							return active && active !== document.body ? true : null;
+						})
+						.then(async (hasFocus) =>
+							hasFocus
+								? page
+										.locator('*:focus')
+										.first()
+										.evaluate(collectFacts)
+										.catch(() => null)
+								: null
+						);
+			if (!approved) {
+				const pageUrl = new URL(page.url());
+				const verdict: Verdict = assessElementAction(
 					action,
-					url: page.url(),
-					createdAt: Date.now()
-				});
-				return {
-					status: 'needs_approval',
-					pendingId,
-					review: await this.#review(page, action, facts, target, verdict.reasons)
-				};
+					facts,
+					{ url: page.url(), host: pageUrl.host },
+					this.#guard
+				);
+				if (verdict.verdict === 'block') return { status: 'blocked', reason: verdict.reason };
+				if (verdict.verdict === 'confirm') {
+					const pendingId = randomUUID();
+					this.#pending.set(pendingId, {
+						tabId: resolvedTab,
+						action,
+						url: page.url(),
+						createdAt: Date.now()
+					});
+					return {
+						status: 'needs_approval',
+						pendingId,
+						review: await this.#review(page, action, facts, target, verdict.reasons)
+					};
+				}
 			}
-		}
 
-		switch (action.kind) {
-			case 'click':
-				if (action.double) await target!.dblclick({ timeout: ACTION_TIMEOUT_MS });
-				else await target!.click({ timeout: ACTION_TIMEOUT_MS });
-				break;
-			case 'type':
-				await target!.click({ timeout: ACTION_TIMEOUT_MS });
-				if (!action.append) await target!.fill('', { timeout: ACTION_TIMEOUT_MS });
-				// Key by key, like a person: some sites ignore values set in one go
-				await target!.pressSequentially(action.text, { delay: 20, timeout: 30_000 });
-				if (action.submit) await page.keyboard.press('Enter');
-				break;
-			case 'select':
-				await target!.selectOption(action.values, { timeout: ACTION_TIMEOUT_MS });
-				break;
-			case 'press':
-				if (target) await target.press(action.key, { timeout: ACTION_TIMEOUT_MS });
-				else await page.keyboard.press(action.key);
-				break;
+			switch (action.kind) {
+				case 'click':
+					await target!.click(action.double === true);
+					break;
+				case 'type':
+					await target!.type(action.text, action.append === true);
+					if (action.submit) await page.keyboard.press('Enter');
+					break;
+				case 'select':
+					await target!.select(action.values);
+					break;
+				case 'press':
+					if (target) await target.press(action.key);
+					else await page.keyboard.press(action.key);
+					break;
+			}
+		} finally {
+			target?.release();
 		}
 		await settle(page);
 		// Scripts stay on their own tab: what opened elsewhere is not theirs to report
-		if (!withSnapshot) return done(page);
+		if (!withView) return done(page);
 		// A click can open a new tab: report the active one
 		const active = this.#browser.activePage() ?? page;
 		return done(
@@ -378,26 +462,32 @@ export class Agent {
 		);
 	}
 
-	async #tabAction(action: Extract<Action, { kind: 'tab' }>): Promise<ActResult> {
+	async #tabAction(
+		action: Extract<Action, { kind: 'tab' }>,
+		done: (page: Page) => Promise<ActResult>
+	): Promise<ActResult> {
 		if (action.action === 'new') {
 			if (action.url) {
 				const verdict = assessNavigation(normalizeUrl(action.url), this.#guard);
 				if (verdict.verdict === 'block') throw new RpcFailure('BLOCKED_HOST', verdict.reason);
 			}
-			const page = await this.#browser.newTab(action.url ? normalizeUrl(action.url) : undefined);
-			return this.#done(page);
+			return done(await this.#browser.newTab(action.url ? normalizeUrl(action.url) : undefined));
 		}
 		if (!action.tabId && action.action === 'select') {
 			throw new RpcFailure('BAD_INPUT', 'Say which tab to select.');
 		}
-		if (action.action === 'select') return this.#done(await this.#browser.selectTab(action.tabId!));
+		if (action.action === 'select') return done(await this.#browser.selectTab(action.tabId!));
 		await this.#browser.closeTab(action.tabId);
 		const page = this.#browser.activePage();
-		return page ? this.#done(page) : { status: 'done', page: null };
+		return page ? done(page) : { status: 'done', page: null };
+	}
+
+	async #locateChain(page: Page, chain: LocatorChain): Promise<Target> {
+		return locatorTarget(await this.#findChain(page, chain));
 	}
 
 	/** A script's locator: like a ref, it must match something now */
-	async #locateChain(page: Page, chain: LocatorChain): Promise<Locator> {
+	async #findChain(page: Page, chain: LocatorChain): Promise<Locator> {
 		const locator = buildLocator(page, chain);
 		await locator
 			.first()
@@ -416,34 +506,16 @@ export class Agent {
 		return locator;
 	}
 
-	async #locate(page: Page, ref: string): Promise<Locator> {
-		if (!/^(f\d+)?e\d+$/.test(ref)) {
-			throw new RpcFailure(
-				'BAD_INPUT',
-				`"${ref}" is not an element ref (like e12) from the snapshot.`
-			);
-		}
-		const locator = page.getByRef(ref);
-		const count = await locator.count().catch(() => 0);
-		if (count === 0) {
-			throw new RpcFailure(
-				'STALE_REF',
-				`Element ${ref} is not on the page any more. Take a new snapshot.`
-			);
-		}
-		return locator.first();
-	}
-
-	async #done(page: Page, note?: string): Promise<ActResult> {
-		const snapshot = await this.snapshot(this.#browser.idOf(page));
-		return { status: 'done', page: snapshot, ...(note ? { note } : {}) };
+	/** A ref from the tab's page view: the very element it was given to, or STALE_REF */
+	async #locate(page: Page, ref: string): Promise<Target> {
+		return elementTarget(await this.#views.resolve(page, ref));
 	}
 
 	async #review(
 		page: Page,
 		action: Action,
 		facts: ElementFacts | null,
-		target: Locator | null,
+		target: Target | null,
 		reasons: string[]
 	): Promise<ActionReview> {
 		const url = new URL(page.url());
@@ -458,7 +530,7 @@ export class Agent {
 						: action.kind === 'select'
 							? `Choose "${action.values.join(', ')}"`
 							: action.kind;
-		if (target) await target.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+		if (target) await target.reveal(3000).catch(() => {});
 		// The review goes to the owner, but also through the relay: payment fields stay masked
 		const shot = await page
 			.screenshot({
@@ -468,7 +540,7 @@ export class Agent {
 				mask: screenshotMask(page, this.#guard.extraPaymentHosts)
 			})
 			.catch(() => null);
-		const box = target ? await target.boundingBox().catch(() => null) : null;
+		const box = target ? await target.box().catch(() => null) : null;
 		const viewport = await this.#browser.viewport();
 		return {
 			summary: `${verb} on ${url.host}`,

@@ -12,7 +12,7 @@ export async function busyReason(machineId: string): Promise<string | null> {
 	}
 	const remaining = humanControlRemainingMs(machineId);
 	if (remaining > 0) {
-		return `The owner is using the browser right now. Wait ${Math.ceil(remaining / 1000)} s, take a new snapshot (the page may have changed) and try again.`;
+		return `The owner is using the browser right now. Wait ${Math.ceil(remaining / 1000)} s, take a new view with browser_snapshot (the page may have changed) and try again.`;
 	}
 	return null;
 }

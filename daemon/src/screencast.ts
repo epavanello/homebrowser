@@ -288,6 +288,8 @@ export class LiveView {
 	}
 
 	async input(input: HumanInput): Promise<void> {
+		// The owner is using the tab they see: it is not idle
+		if (input.type !== 'viewport' && input.type !== 'zoom') this.#browser.touch();
 		switch (input.type) {
 			case 'viewport': {
 				const clamp = (value: number) =>

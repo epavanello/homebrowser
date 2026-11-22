@@ -62,10 +62,10 @@ export type RoleOptions = {
 
 export type LocatorChain = LocatorStep[];
 
-/** The element an action targets: a ref from the last snapshot, or a script's locator */
+/** The element an action targets: a ref from the page view, or a script's locator */
 export type Target = { ref: string; locator?: never } | { locator: LocatorChain; ref?: never };
 
-/** What the agent (through MCP tools) asks the browser to do. Refs come from the last snapshot. */
+/** What the agent (through MCP tools) asks the browser to do. Refs come from the page view. */
 export type Action =
 	| { kind: 'navigate'; url: string }
 	| { kind: 'history'; direction: 'back' | 'forward' | 'reload' }
@@ -78,16 +78,33 @@ export type Action =
 	| { kind: 'wait'; text?: string; seconds?: number }
 	| { kind: 'tab'; action: 'new' | 'select' | 'close'; tabId?: string; url?: string };
 
-/** A page as the agent sees it: an accessibility snapshot with element refs (`[ref=e12]`) */
-export type PageSnapshot = {
+/**
+ * A page as the agent sees it: a view of what is actually rendered on screen, as short
+ * pseudo-markdown (`# heading`, `- item`, `| cell |`), with refs on interactive elements:
+ * `[Link text → host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7]`
+ * (`f1e3` inside the first iframe). The view covers a few screens from the reading position;
+ * `more` says what is left below (`read` with the next `page`, or `find`).
+ */
+export type PageView = {
 	tabId: string;
 	url: string;
 	title: string;
-	snapshot: string;
-	/** The snapshot was cut to the size limit */
-	truncated: boolean;
+	view: string;
+	/** Which chunk of the page this is, from the reading position (1 = the current screen); 0: a `find` result */
+	page: number;
+	/** What is left below this chunk; null when it reaches the end of the page */
+	more: { screens: number; chars: number } | null;
+	/** Content above the reading position (the page was scrolled), on the first chunk only */
+	above: { screens: number; chars: number } | null;
+	/** For `find`: the query and how many lines matched (`shown` fit in the size limit) */
+	find?: { query: string; matches: number; shown: number };
+	/** Tabs the daemon closed before this result: idle too long, or over the open-tab limit */
+	closedTabs: string[];
 	tabs: TabInfo[];
 };
+
+/** What `read` returns next: a chunk (`page`, default the one after the last), or a search */
+export type ReadParams = { tabId?: string; page?: number; find?: string };
 
 /** What the human is asked to review before a sensitive action runs */
 export type ActionReview = {
@@ -112,19 +129,11 @@ export type ActionReview = {
 };
 
 export type ActResult =
-	| { status: 'done'; page: PageSnapshot | null; note?: string }
+	| { status: 'done'; page: PageView | null; note?: string }
 	/** Parked in the daemon until the human approves (`confirm`) or rejects (`discard`) it */
 	| { status: 'needs_approval'; pendingId: string; review: ActionReview }
 	/** Never allowed to the agent (passwords, card numbers): the human must do it (handoff) */
 	| { status: 'blocked'; reason: string };
-
-export type ReadResult = {
-	tabId: string;
-	url: string;
-	title: string;
-	text: string;
-	truncated: boolean;
-};
 
 export type ScreenshotResult = { mime: 'image/jpeg'; data: string; width: number; height: number };
 
@@ -196,8 +205,10 @@ export type ScriptOpResult =
 export type Methods = {
 	state: { params: Record<string, never>; result: BrowserState };
 	act: { params: { tabId?: string; action: Action }; result: ActResult };
-	snapshot: { params: { tabId?: string }; result: PageSnapshot };
-	read: { params: { tabId?: string }; result: ReadResult };
+	/** The view from the current scroll position (resets the reading position) */
+	snapshot: { params: { tabId?: string }; result: PageView };
+	/** The next chunk of the view (scrolling the real page there), a given one, or a search */
+	read: { params: ReadParams; result: PageView };
 	screenshot: { params: { tabId?: string; fullPage?: boolean }; result: ScreenshotResult };
 	/** Runs a parked action: only the relay calls it, after the human approved */
 	confirm: { params: { pendingId: string }; result: ActResult };
@@ -301,9 +312,10 @@ export type FieldBox = { x: number; y: number; width: number; height: number };
 
 /**
  * What a daemon can do beyond the base protocol, announced in `hello` (older daemons send none):
- * `scripts` = `script.op` / `script.end` (plugins).
+ * `scripts` = `script.op` / `script.end` (plugins); `view` = page views (`PageView`, `read`
+ * with `page` / `find`) instead of accessibility snapshots.
  */
-export const DAEMON_FEATURES = ['scripts'] as const;
+export const DAEMON_FEATURES = ['scripts', 'view'] as const;
 export type DaemonFeature = (typeof DAEMON_FEATURES)[number];
 
 export type DaemonMessage =
@@ -350,9 +362,14 @@ export function decodeFrame(data: Uint8Array): { header: FrameHeader; jpeg: Uint
 
 // ─── Limits shared by both sides ────────────────────────────────────────────────────────────
 
-/** Snapshots and page text sent to the model are cut to this many characters */
-export const MAX_SNAPSHOT_CHARS = 40_000;
-export const MAX_READ_CHARS = 40_000;
+/** A page view covers this many screens from the reading position… */
+export const VIEW_SCREENS = 4;
+/** …and at most this many characters (a `find` result too) */
+export const VIEW_MAX_CHARS = 8_000;
+/** Tabs left alone this long are closed at the next request (never the active or last one) */
+export const TAB_IDLE_MS = 30 * 60_000;
+/** At most this many open tabs: opening one more closes the least recently used */
+export const MAX_TABS = 8;
 /** One RPC never runs longer than this (navigation included) */
 export const RPC_TIMEOUT_MS = 60_000;
 /** A script's run: at most this many hosts, and values of at most this many characters */

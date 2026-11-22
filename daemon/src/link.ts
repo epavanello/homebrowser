@@ -143,7 +143,11 @@ export class RelayLink {
 			case 'snapshot':
 				return this.#agent.snapshot(tabId);
 			case 'read':
-				return this.#agent.read(tabId);
+				return this.#agent.read({
+					tabId,
+					page: typeof params.page === 'number' ? params.page : undefined,
+					find: typeof params.find === 'string' ? params.find : undefined
+				});
 			case 'screenshot':
 				return this.#agent.screenshot(tabId, params.fullPage === true);
 			case 'act':

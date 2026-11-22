@@ -1,12 +1,14 @@
 /**
- * Secrets the owner types never reach the agent. Accessibility snapshots include the VALUE of
- * every text field, password fields included, and screenshots show card numbers. So before
- * anything leaves the browser for the model:
+ * Secrets the owner types never reach the agent. Page views show the VALUE of text fields,
+ * pages may echo what was typed, and screenshots show card numbers. So before anything leaves
+ * the browser for the model:
+ * - page views never show the value of a sensitive field (`SENSITIVE_SELECTOR`, or any field in
+ *   a payment frame), and on top of that
  * - the values of sensitive fields (passwords, card data, one-time codes, every field inside a
  *   payment provider's frame) are collected from all frames and redacted from the text. They
- *   are found with the browser's locators, which pierce shadow roots like the accessibility
- *   snapshot does: sites built from web components (Reddit's faceplate-text-input) keep their
- *   inputs in shadow DOM, where document.querySelectorAll does not look;
+ *   are found with the browser's locators, which pierce shadow roots like the page view does:
+ *   sites built from web components (Reddit's faceplate-text-input) keep their inputs in
+ *   shadow DOM, where document.querySelectorAll does not look;
  * - screenshots paint over those fields and over payment frames.
  *
  * The live view (the owner's own eyes) is not touched.
@@ -17,7 +19,7 @@ import { hostMatches, PAYMENT_HOSTS } from './guard.ts';
 export const REDACTED = '[redacted]';
 
 /** CSS for the fields whose values are secret (frames of payment hosts: every field) */
-const SENSITIVE_SELECTOR = [
+export const SENSITIVE_SELECTOR = [
 	'input[type=password]',
 	// A password shown with the site's "eye" button is type=text: still a password
 	'input[autocomplete="current-password"]',
@@ -38,7 +40,7 @@ const SENSITIVE_SELECTOR = [
 /** Values shorter than this are left alone: redacting "1" would mangle the whole page */
 const MIN_SECRET_LENGTH = 3;
 
-function frameIsPayment(url: string, extraHosts: string[]): boolean {
+export function frameIsPayment(url: string, extraHosts: string[]): boolean {
 	try {
 		return hostMatches(new URL(url).hostname, [...PAYMENT_HOSTS, ...extraHosts]);
 	} catch {
@@ -68,8 +70,8 @@ export async function secretValues(
 }
 
 /**
- * Removes every secret from the text, as typed and as a snapshot quotes it (a value with quotes,
- * backslashes or ": " is written as an escaped string, which a plain search would miss).
+ * Removes every secret from the text, as typed and as JSON quotes it (a value with quotes or
+ * backslashes written as an escaped string, which a plain search would miss).
  */
 export function redact(text: string, secrets: string[]): string {
 	const forms = new Set<string>();

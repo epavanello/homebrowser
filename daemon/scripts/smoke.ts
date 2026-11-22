@@ -3,7 +3,7 @@
  * MCP client like Claude uses it:
  *   1. sign in as the owner with the owner key (creates the owner on first run);
  *   2. OAuth: dynamic client registration, PKCE authorization through the consent page, token;
- *   3. MCP: initialize, tools/list, and (with a daemon) navigate + snapshot + a guarded click.
+ *   3. MCP: initialize, tools/list, and (with a daemon) navigate + page view + a guarded click.
  *
  *   RELAY=http://localhost:5173 SETUP_TOKEN=… node scripts/smoke.ts
  *
@@ -336,16 +336,18 @@ if (status.daemonsOnline < 1) {
 		`navigate shows the page: ${opened.text.slice(0, 300)}`
 	);
 	assert(opened.text.startsWith('Machine: Home (home)'), 'every result names the active machine');
-	step('navigate example.com: snapshot ok, result names machine Home');
+	step('navigate example.com: page view ok, result names machine Home');
 
 	// data: URLs are refused by the guard: serve the fixture from example.com's tab via typing
 	const refused = await callText('browser_navigate', { url: fixture });
 	assert(refused.isError, 'data: URL refused');
 	step('guard refused a data: URL');
 
-	const read = await callText('browser_read');
-	assert(read.text.includes('Example Domain'), 'read returns page text');
-	step('read ok');
+	const found = await callText('browser_read', { find: 'example domain' });
+	assert(found.text.includes('Example Domain'), `find returns matching lines: ${found.text}`);
+	const past = await callText('browser_read', { page: 2 });
+	assert(past.text.includes('Nothing more'), `a short page has one chunk: ${past.text}`);
+	step('read ok (find, and no second chunk on a short page)');
 
 	const shot = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} });
 	const image = shot.content.find((item: { type: string }) => item.type === 'image');
@@ -425,11 +427,12 @@ async function panelFlows(hostUrl: string) {
 	await hostPage.close();
 }
 
-/** The ref on the first snapshot line that matches `pattern` */
-function refOf(snapshot: string, pattern: RegExp): string {
-	const line = snapshot.split('\n').find((candidate) => pattern.test(candidate));
-	const ref = line && /\[ref=((?:f\d+)?e\d+)\]/.exec(line)?.[1];
-	assert(ref, `ref for ${pattern} in:\n${snapshot.slice(0, 1500)}`);
+/** The ref of the first element of the page view (`[… e12]`) that matches `pattern` */
+function refOf(view: string, pattern: RegExp): string {
+	const items = view.match(/\[[^[\]]*? (?:f\d+)?e\d+\b[^[\]]*\]/g) ?? [];
+	const item = items.find((candidate) => pattern.test(candidate));
+	const ref = item && / ((?:f\d+)?e\d+)\b/.exec(item)?.[1];
+	assert(ref, `ref for ${pattern} in:\n${view.slice(0, 1500)}`);
 	return ref;
 }
 
@@ -451,14 +454,14 @@ async function guardFlows(fixture: string) {
 	);
 	step('type + submit in a search form ran');
 	const details = await callText('browser_click', {
-		ref: refOf(typed.text, /link "Fare details"/)
+		ref: refOf(typed.text, /^\[Fare details /)
 	});
 	assert(details.text.includes('Details opened'), 'harmless link click runs');
 	step('harmless click ran without approval');
 
 	// Secrets are the human's
 	const password = await callText('browser_type', {
-		ref: refOf(details.text, /textbox "Password"/),
+		ref: refOf(details.text, /password "Password"/),
 		text: 'hunter2'
 	});
 	assert(
@@ -509,7 +512,7 @@ async function guardFlows(fixture: string) {
 	await page.goto(`${RELAY}/m/home/live`);
 	await page.getByText('Your turn: Log in with your password').waitFor();
 	const blocked = await callText('browser_click', {
-		ref: refOf(again.text, /link "Fare details"/)
+		ref: refOf(again.text, /^\[Fare details /)
 	});
 	assert(
 		blocked.isError && blocked.text.includes('handoff'),
@@ -541,7 +544,7 @@ async function guardFlows(fixture: string) {
 	);
 	step('real keyboard input from the live view reached the page (email field)');
 	assert(!filled.text.includes('secret-typed-by-human'), 'the password never reaches the agent');
-	step('the typed password is not in the snapshot the agent sees');
+	step('the typed password is not in the page view the agent sees');
 }
 
 /**

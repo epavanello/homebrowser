@@ -4,7 +4,9 @@
  * `navigator.webdriver`, isolated evaluation worlds).
  *
  * Tabs get short stable ids (`t1`, `t2`, …). The active tab is the one the live view shows and
- * the default target of agent actions; a popup or new tab becomes active when it opens.
+ * the default target of agent actions; a popup or new tab becomes active when it opens. Each
+ * tab remembers when it was last used (agent actions, the owner's input in the live view):
+ * idle ones are closed at the agent's next request (`closeIdle`, policy in `tabs.ts`).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,6 +15,7 @@ import { chromium, type BrowserContext, type Page } from 'patchright';
 import type { BrowserState, TabInfo } from 'protocol';
 import type { Config } from './config.ts';
 import { RpcFailure } from './errors.ts';
+import { tabsToClose } from './tabs.ts';
 
 /**
  * Profile preferences that keep secrets out of the profile, applied before every launch (the
@@ -67,6 +70,10 @@ export class HomeBrowser {
 	#pages = new Map<string, Page>();
 	#activeId: string | null = null;
 	#nextId = 1;
+	/** When each tab was last used, by the agent or the owner */
+	#lastActive = new Map<string, number>();
+	/** Tabs that are never closed as idle (running scripts), with how many holders */
+	#held = new Map<string, number>();
 	#stateTimer: NodeJS.Timeout | null = null;
 	#listeners = new Set<(state: BrowserState) => void>();
 	#activeListeners = new Set<(page: Page | null) => void>();
@@ -173,8 +180,11 @@ export class HomeBrowser {
 		const id = `t${this.#nextId++}`;
 		this.#ids.set(page, id);
 		this.#pages.set(id, page);
+		this.#lastActive.set(id, Date.now());
 		page.on('close', () => {
 			this.#pages.delete(id);
+			this.#lastActive.delete(id);
+			this.#held.delete(id);
 			if (this.#activeId === id) {
 				const next = [...this.#pages.keys()].at(-1) ?? null;
 				this.#activeId = next;
@@ -264,6 +274,45 @@ export class HomeBrowser {
 			return;
 		}
 		await page.close();
+	}
+
+	/** The tab (default: the active one) is in use now */
+	touch(tabId?: string | null): void {
+		const id = tabId ?? this.#activeId;
+		if (id && this.#pages.has(id)) this.#lastActive.set(id, Date.now());
+	}
+
+	/** Keeps a tab open whatever its idle time (a script's run), until `release` */
+	hold(tabId: string): void {
+		this.#held.set(tabId, (this.#held.get(tabId) ?? 0) + 1);
+	}
+
+	release(tabId: string): void {
+		const count = (this.#held.get(tabId) ?? 0) - 1;
+		if (count > 0) this.#held.set(tabId, count);
+		else this.#held.delete(tabId);
+	}
+
+	/**
+	 * Closes tabs idle for too long, then the least recently used ones over the tab limit. Never
+	 * the active tab, the last one, a held one or one in `keep` (pending approvals). Returns the
+	 * ids closed, so the agent is told.
+	 */
+	async closeIdle(keep: Iterable<string> = []): Promise<string[]> {
+		const kept = new Set([...keep, ...this.#held.keys()]);
+		if (this.#activeId) kept.add(this.#activeId);
+		const ids = tabsToClose(
+			[...this.#pages.keys()].map((id) => ({ id, lastActive: this.#lastActive.get(id) ?? 0 })),
+			{ now: Date.now(), keep: kept }
+		);
+		const closed: string[] = [];
+		for (const id of ids) {
+			const page = this.#pages.get(id);
+			if (!page) continue;
+			await page.close().catch(() => {});
+			closed.push(id);
+		}
+		return closed;
 	}
 
 	#setActive(id: string): void {

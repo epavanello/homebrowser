@@ -10,6 +10,7 @@ import type {
 	AgentViewReply,
 	AgentViewRequest,
 	LiveFields,
+	LiveLink,
 	LiveNotice,
 	LiveState,
 	ViewerMessage
@@ -35,6 +36,7 @@ type Handlers = {
 	onState: (state: LiveState) => void;
 	onNotice: (notice: LiveNotice) => void;
 	onFields: (fields: LiveFields['fields']) => void;
+	onLink?: (url: LiveLink['url']) => void;
 	onStatus: (status: ConnectionStatus) => void;
 	onApproved?: (message: AgentViewApproved) => void;
 };
@@ -82,9 +84,10 @@ export class LiveClient {
 		socket.onmessage = (event) => {
 			if (typeof event.data === 'string') {
 				const message = JSON.parse(event.data) as
-					LiveState | LiveNotice | LiveFields | AgentViewReply | AgentViewApproved;
+					LiveState | LiveNotice | LiveFields | LiveLink | AgentViewReply | AgentViewApproved;
 				if (message.type === 'state') this.#handlers.onState(message);
 				else if (message.type === 'fields') this.#handlers.onFields(message.fields);
+				else if (message.type === 'link') this.#handlers.onLink?.(message.url);
 				else if (message.type === 'debug') this.#answer(message);
 				else if (message.type === 'debug-approved') this.#handlers.onApproved?.(message);
 				else this.#handlers.onNotice(message);

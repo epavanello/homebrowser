@@ -61,6 +61,7 @@ export class DaemonLink {
 	#ping: NodeJS.Timeout | null = null;
 	#frameListeners = new Set<(frame: Buffer) => void>();
 	#fieldListeners = new Set<(fields: FieldBox[]) => void>();
+	#linkListeners = new Set<(url: string | null) => void>();
 	#statusListeners = new Set<(status: DaemonStatus) => void>();
 
 	get status(): DaemonStatus {
@@ -135,6 +136,11 @@ export class DaemonLink {
 			case 'fields':
 				for (const listener of this.#fieldListeners) listener(message.fields);
 				return;
+			case 'link':
+				for (const listener of this.#linkListeners) {
+					listener(typeof message.url === 'string' ? message.url.slice(0, 2000) : null);
+				}
+				return;
 			case 'result': {
 				const call = this.#calls.get(message.id);
 				if (!call) return;
@@ -202,6 +208,12 @@ export class DaemonLink {
 	onFields(listener: (fields: FieldBox[]) => void): () => void {
 		this.#fieldListeners.add(listener);
 		return () => this.#fieldListeners.delete(listener);
+	}
+
+	/** The link under the live view's pointer (never logged: it is page content) */
+	onLink(listener: (url: string | null) => void): () => void {
+		this.#linkListeners.add(listener);
+		return () => this.#linkListeners.delete(listener);
 	}
 
 	onStatus(listener: (status: DaemonStatus) => void): () => void {

@@ -157,6 +157,16 @@
 	--radius-2xl: calc(var(--radius) * 1.8);
 	--radius-3xl: calc(var(--radius) * 2.2);
 	--radius-4xl: calc(var(--radius) * 2.6);
+	/** The live view's loading bar: a segment sliding across, like a browser's */
+	--animate-progress: progress 1.2s ease-in-out infinite;
+	@keyframes progress {
+		from {
+			transform: translateX(-100%);
+		}
+		to {
+			transform: translateX(250%);
+		}
+	}
 }
 
 /* IDs, tool paths (`github.createIssue`) and TypeScript signatures */

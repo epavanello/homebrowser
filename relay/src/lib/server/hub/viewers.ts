@@ -20,6 +20,7 @@ import type {
 	AgentViewApproved,
 	AgentViewReply,
 	LiveFields,
+	LiveLink,
 	LiveNotice,
 	LiveState
 } from '#lib/live/types.ts';
@@ -68,7 +69,7 @@ const humanInput = z.discriminatedUnion('type', [
 		modifiers
 	}),
 	z.object({ type: z.literal('text'), text: z.string().min(1).max(5000) }),
-	z.object({ type: z.literal('nav'), action: z.enum(['back', 'forward', 'reload']) }),
+	z.object({ type: z.literal('nav'), action: z.enum(['back', 'forward', 'reload', 'stop']) }),
 	z.object({ type: z.literal('go'), url: z.url({ protocol: /^https?$/ }).max(2000) }),
 	z.object({
 		type: z.literal('viewport'),
@@ -161,6 +162,13 @@ class Viewers {
 			group.lastFields = JSON.stringify(message);
 			for (const viewer of group.viewers) {
 				if (viewer.socket.readyState === viewer.socket.OPEN) viewer.socket.send(group.lastFields);
+			}
+		});
+		link.onLink((url) => {
+			const group = this.#group(machineId);
+			const message = JSON.stringify({ type: 'link', url } satisfies LiveLink);
+			for (const viewer of group.viewers) {
+				if (viewer.socket.readyState === viewer.socket.OPEN) viewer.socket.send(message);
 			}
 		});
 		link.onStatus((status) => {

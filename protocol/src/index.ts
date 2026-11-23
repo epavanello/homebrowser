@@ -17,7 +17,17 @@ export const PROTOCOL_VERSION = 1;
 
 // ─── Browser state ──────────────────────────────────────────────────────────────────────────
 
-export type TabInfo = { id: string; url: string; title: string; active: boolean };
+export type TabInfo = {
+	id: string;
+	url: string;
+	title: string;
+	active: boolean;
+	/** The tab is loading a document, like Chrome's tab spinner (older daemons send none) */
+	loading?: boolean;
+	/** The tab's session history has an entry behind / ahead (older daemons send none) */
+	canGoBack?: boolean;
+	canGoForward?: boolean;
+};
 
 export type BrowserState = {
 	tabs: TabInfo[];
@@ -374,7 +384,8 @@ export type HumanInput =
 	  }
 	/** Paste, IME and mobile keyboards: inserted as text */
 	| { type: 'text'; text: string }
-	| { type: 'nav'; action: 'back' | 'forward' | 'reload' }
+	/** `stop`: stop loading, like Chrome's ✕ (only sent to daemons that report `loading`) */
+	| { type: 'nav'; action: 'back' | 'forward' | 'reload' | 'stop' }
 	| { type: 'go'; url: string }
 	| { type: 'tab'; action: 'select' | 'new' | 'close'; tabId?: string }
 	/**
@@ -440,6 +451,11 @@ export type DaemonMessage =
 			code?: CodeVersion;
 	  }
 	| { t: 'fields'; tabId: string; fields: FieldBox[] }
+	/**
+	 * The link under the live view's mouse pointer (null: none), for the status bubble a browser
+	 * shows at the bottom left. Sent only while someone watches, when it changes.
+	 */
+	| { t: 'link'; tabId: string; url: string | null }
 	| { t: 'result'; id: number; ok: true; result: unknown }
 	| { t: 'result'; id: number; ok: false; error: RpcError }
 	| { t: 'state'; state: BrowserState }

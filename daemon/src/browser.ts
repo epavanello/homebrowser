@@ -11,7 +11,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'patchright';
+import { chromium, type BrowserContext, type CDPSession, type Page } from 'patchright';
 import type { BrowserState, TabInfo } from 'protocol';
 import type { Config } from './config.ts';
 import { RpcFailure } from './errors.ts';
@@ -75,6 +75,10 @@ export class HomeBrowser {
 	/** Tabs that are never closed as idle (running scripts), with how many holders */
 	#held = new Map<string, number>();
 	#stateTimer: NodeJS.Timeout | null = null;
+	/** A CDP session per tab for its loading state and session history (the live view's buttons) */
+	#navSessions = new Map<string, CDPSession>();
+	#loading = new Set<string>();
+	#history = new Map<string, { canGoBack: boolean; canGoForward: boolean }>();
 	#listeners = new Set<(state: BrowserState) => void>();
 	#activeListeners = new Set<(page: Page | null) => void>();
 	readonly config: Config;
@@ -185,6 +189,9 @@ export class HomeBrowser {
 			this.#pages.delete(id);
 			this.#lastActive.delete(id);
 			this.#held.delete(id);
+			this.#navSessions.delete(id);
+			this.#loading.delete(id);
+			this.#history.delete(id);
 			if (this.#activeId === id) {
 				const next = [...this.#pages.keys()].at(-1) ?? null;
 				this.#activeId = next;
@@ -199,6 +206,44 @@ export class HomeBrowser {
 		page.on('domcontentloaded', () => this.#emitState());
 		if (activate || this.#activeId === null) this.#setActive(id);
 		this.#emitState();
+		void this.#watchLoading(id, page);
+	}
+
+	/**
+	 * Loading as Chrome's own spinner sees it: from the moment the main frame starts loading
+	 * (a click, a reload, before anything commits) until it stops (loaded, failed or stopped).
+	 */
+	async #watchLoading(id: string, page: Page): Promise<void> {
+		try {
+			const session = await page.context().newCDPSession(page);
+			const { frameTree } = await session.send('Page.getFrameTree');
+			const main = frameTree.frame.id;
+			const set = (loading: boolean) => {
+				if (this.#loading.has(id) === loading) return;
+				if (loading) this.#loading.add(id);
+				else this.#loading.delete(id);
+				this.#emitState();
+			};
+			session.on('Page.frameStartedLoading', ({ frameId }) => frameId === main && set(true));
+			session.on('Page.frameStoppedLoading', ({ frameId }) => frameId === main && set(false));
+			// Same-document navigations (pushState) change the history without loading
+			session.on('Page.navigatedWithinDocument', ({ frameId }) => {
+				if (frameId === main) this.#emitState();
+			});
+			await session.send('Page.enable');
+			if (!this.#pages.has(id)) return void session.detach().catch(() => {});
+			this.#navSessions.set(id, session);
+			this.#emitState();
+		} catch {
+			// A page closing meanwhile
+		}
+	}
+
+	/** Stops loading the tab (default: the active one), like Chrome's ✕ */
+	async stopLoading(tabId?: string): Promise<void> {
+		const id = tabId ?? this.#activeId;
+		const session = id ? this.#navSessions.get(id) : undefined;
+		await session?.send('Page.stopLoading').catch(() => {});
 	}
 
 	// ─── Tabs ───────────────────────────────────────────────────────────────────────────
@@ -329,7 +374,9 @@ export class HomeBrowser {
 			id,
 			url: page.url(),
 			title: this.#titles.get(id) ?? '',
-			active: id === this.#activeId
+			active: id === this.#activeId,
+			...(this.#navSessions.has(id) ? { loading: this.#loading.has(id) } : {}),
+			...this.#history.get(id)
 		}));
 	}
 
@@ -338,11 +385,31 @@ export class HomeBrowser {
 	async state(): Promise<BrowserState> {
 		await Promise.all(
 			[...this.#pages.entries()].map(async ([id, page]) => {
-				const title = await withTimeout(page.title(), 2000, this.#titles.get(id) ?? '');
+				const session = this.#navSessions.get(id);
+				const [title, history] = await Promise.all([
+					// A loading page answers only once its new document is there: keep the
+					// last title meanwhile (a load ends with a new state)
+					this.#loading.has(id)
+						? (this.#titles.get(id) ?? '')
+						: withTimeout(page.title(), 2000, this.#titles.get(id) ?? ''),
+					session
+						? withTimeout(
+								session.send('Page.getNavigationHistory').then(({ currentIndex, entries }) => ({
+									canGoBack: currentIndex > 0,
+									canGoForward: currentIndex < entries.length - 1
+								})),
+								2000,
+								this.#history.get(id) ?? null
+							)
+						: null
+				]);
 				this.#titles.set(id, title);
+				if (history && this.#pages.has(id)) this.#history.set(id, history);
 			})
 		);
-		const viewport = await this.viewport();
+		// A loading page answers only once its new document is there: the last size meanwhile
+		const loading = this.#activeId !== null && this.#loading.has(this.#activeId);
+		const viewport = loading && this.#lastViewport ? this.#lastViewport : await this.viewport();
 		return { tabs: this.tabs(), activeTabId: this.#activeId, viewport };
 	}
 
@@ -354,8 +421,11 @@ export class HomeBrowser {
 			2000,
 			null
 		);
+		if (size) this.#lastViewport = size;
 		return size ?? this.config.screen;
 	}
+
+	#lastViewport: { width: number; height: number } | null = null;
 
 	onState(listener: (state: BrowserState) => void): () => void {
 		this.#listeners.add(listener);

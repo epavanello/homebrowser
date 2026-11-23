@@ -91,6 +91,13 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
   (drags, sliders, press-and-hold captchas), wheel, `Input.dispatchKeyEvent` with real `code`
   and `keyCode`, and `Input.insertText` for paste, IME and mobile keyboards (a hidden field with a
   sentinel, so Android Backspace works too).
+- **Browser chrome**: each tab reports `loading` (CDP `Page.frameStartedLoading` /
+  `frameStoppedLoading` on the main frame, so the bar shows from the click, before anything
+  commits) and `canGoBack` / `canGoForward` (`Page.getNavigationHistory`), so back and forward
+  are disabled without history and reload becomes stop while loading. While the mouse moves,
+  the daemon looks up the link under the pointer (throttled, isolated world) and sends its URL
+  (`{ t: 'link' }`, never logged) for the status bubble at the bottom left. The address bar
+  opens what looks like a URL and searches Google otherwise (`relay/src/lib/live/address.ts`).
 - **Agent view** (debug panel, relay site only, closed by default): the owner sees the page view
   the agent gets for the live view's tab and operates through it. It travels on the same viewer
   socket (`{ type: 'debug', id, request }`, answered by id) to the daemon's `debug.*` methods

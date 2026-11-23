@@ -18,6 +18,12 @@
 				'absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-balance text-muted-foreground',
 			/** Where the agent view's highlight is drawn: moves and zooms with the canvas */
 			marks: 'pointer-events-none absolute inset-0',
+			/** The page is loading: a thin bar along the top of the screen */
+			progress: 'pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden',
+			progressBar: 'h-full w-2/5 animate-progress bg-primary',
+			/** The link under the pointer, at the bottom left like a browser's status bubble */
+			status:
+				'pointer-events-none absolute bottom-0 left-0 max-w-[min(36rem,80%)] truncate rounded-tr-md border-t border-r bg-popover/95 px-2 py-0.5 font-mono text-xs text-popover-foreground shadow-sm',
 			mark: 'absolute rounded-sm bg-primary/10 outline-2 outline-offset-1 outline-primary',
 			/** Inspect mode: taps land here, never on the page */
 			inspect: 'absolute inset-0 cursor-crosshair touch-none bg-primary/5',
@@ -110,6 +116,7 @@
 	import ScanText from '@lucide/svelte/icons/scan-text';
 	import Scan from '@lucide/svelte/icons/scan';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import Spinner from '#lib/components/ui/spinner/spinner.svelte';
 	import X from '@lucide/svelte/icons/x';
 	import ZoomIn from '@lucide/svelte/icons/zoom-in';
 	import ZoomOut from '@lucide/svelte/icons/zoom-out';
@@ -117,6 +124,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { addressTarget } from '#lib/live/address.ts';
 	import { AgentViewSession } from '#lib/live/agent-view.svelte.ts';
 	import { AgentViewFailure, LiveClient, type ConnectionStatus } from '#lib/live/client.ts';
 	import { attachInput, attachSoftKeyboard, normalise, pressKey } from '#lib/live/input.ts';
@@ -170,6 +178,17 @@
 	let synced = false;
 	let address = $state('');
 	let editingAddress = $state(false);
+	let addressInput = $state<HTMLInputElement | null>(null);
+	let keepSelection = false;
+	/**
+	 * A navigation was asked from here and the daemon has not said it is loading yet: the bar
+	 * shows at once (and for daemons that do not report loading, until the address changes)
+	 */
+	let navPending = $state<{ url: string | undefined } | null>(null);
+	let navTimer: ReturnType<typeof setTimeout> | undefined;
+	/** The link under the mouse pointer on the page, shown while the pointer is on the screen */
+	let hoveredLink = $state<string | null>(null);
+	let pointerOnScreen = $state(false);
 	let client: LiveClient | null = null;
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -203,6 +222,8 @@
 		return `left:${left}px;top:${top}px;width:${Math.max(2, box.width * width)}px;height:${Math.max(2, box.height * height)}px`;
 	});
 	const tabs = $derived(live?.browser?.tabs ?? []);
+	const loading = $derived(navPending !== null || activeTab?.loading === true);
+	const linkShown = $derived(pointerOnScreen && hoveredLink ? readableUrl(hoveredLink) : null);
 	const online = $derived(live?.daemon.online ?? false);
 	/** Socket open and first state received: before that, everything is "connecting" */
 	const ready = $derived(status === 'open' && live !== null);
@@ -253,6 +274,13 @@
 	 */
 	function onState(next: LiveState) {
 		live = next;
+		const tab = next.browser?.tabs.find((item) => item.active);
+		// The daemon took over (it reports loading), or an older one moved to another address
+		if (
+			navPending &&
+			(tab?.loading === true || (tab?.loading === undefined && tab?.url !== navPending.url))
+		)
+			endNav();
 		if (synced) return;
 		synced = true;
 		if (prefsFor !== next.machine.slug) {
@@ -274,6 +302,7 @@
 			onState,
 			onNotice: showNotice,
 			onFields: (next) => (fields = next),
+			onLink: (url) => (hoveredLink = url),
 			onApproved: (message) => agentView.approved(message),
 			onFrame: ({ bitmap, header }) => {
 				frame = { width: header.width, height: header.height };
@@ -460,12 +489,54 @@
 		};
 	}
 
+	/** Back, forward, reload, stop: the loading bar shows from the click */
+	function nav(action: 'back' | 'forward' | 'reload' | 'stop') {
+		send({ type: 'nav', action });
+		if (action === 'stop') return endNav();
+		startNav();
+	}
+
+	function startNav() {
+		navPending = { url: activeTab?.url };
+		hoveredLink = null;
+		clearTimeout(navTimer);
+		// Nothing happened (no history, the page refused): the bar does not stay forever
+		navTimer = setTimeout(endNav, 4000);
+	}
+
+	function endNav() {
+		navPending = null;
+		clearTimeout(navTimer);
+	}
+
+	/** A URL as a person reads it: no `https://` or trailing slash, escapes decoded */
+	function readableUrl(url: string) {
+		let text = url;
+		try {
+			text = decodeURI(url);
+		} catch {
+			// a malformed escape: show it as it is
+		}
+		return text.replace(/^https:\/\//, '').replace(/^([^/?#]+)\/$/, '$1');
+	}
+
+	/** A URL, or a Google search for anything that is not one */
 	function go(event: SubmitEvent) {
 		event.preventDefault();
-		const value = address.trim();
-		if (!value) return;
-		send({ type: 'go', url: /^https?:\/\//i.test(value) ? value : `https://${value}` });
+		const url = addressTarget(address);
+		if (!url) return;
+		send({ type: 'go', url });
+		startNav();
 		editingAddress = false;
+		canvas?.focus();
+	}
+
+	/** Esc puts the current address back and returns to the page, as in a browser */
+	function addressKey(event: KeyboardEvent) {
+		if (event.key !== 'Escape') return;
+		event.preventDefault();
+		editingAddress = false;
+		address = activeTab?.url === 'about:blank' ? '' : (activeTab?.url ?? '');
 		canvas?.focus();
 	}
 
@@ -581,39 +652,77 @@
 
 	<div class={styles.bar()}>
 		<div class={styles.address()}>
+			<!-- Older daemons do not report the history: the buttons stay enabled for them -->
 			<Button
 				variant="ghost"
 				size="icon-sm"
 				aria-label="Back"
+				title="Back"
 				icon={ArrowLeft}
-				onclick={() => send({ type: 'nav', action: 'back' })}
+				disabled={!ready || activeTab?.canGoBack === false}
+				onclick={() => nav('back')}
 			/>
 			<Button
 				variant="ghost"
 				size="icon-sm"
 				aria-label="Forward"
+				title="Forward"
 				icon={ArrowRight}
-				onclick={() => send({ type: 'nav', action: 'forward' })}
+				disabled={!ready || activeTab?.canGoForward === false}
+				onclick={() => nav('forward')}
 			/>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Reload"
-				icon={RotateCw}
-				onclick={() => send({ type: 'nav', action: 'reload' })}
-			/>
-			<form class="min-w-0 flex-1" onsubmit={go}>
+			{#if activeTab?.loading}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Stop loading"
+					title="Stop loading"
+					icon={X}
+					onclick={() => nav('stop')}
+				/>
+			{:else}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Reload"
+					title="Reload"
+					icon={RotateCw}
+					disabled={!ready || !activeTab}
+					onclick={() => nav('reload')}
+				/>
+			{/if}
+			<form class="relative min-w-0 flex-1" onsubmit={go}>
 				<Input
+					bind:ref={addressInput}
 					bind:value={address}
-					onfocus={() => (editingAddress = true)}
+					onfocus={() => {
+						editingAddress = true;
+						// One click selects the whole address, ready to be replaced
+						addressInput?.select();
+						keepSelection = true;
+					}}
+					onmouseup={(event) => {
+						// The click that focused the field would otherwise drop the selection
+						if (keepSelection) event.preventDefault();
+						keepSelection = false;
+					}}
 					onblur={() => (editingAddress = false)}
-					class="h-8 font-mono text-xs"
-					placeholder="Type a URL and press Enter"
+					onkeydown={addressKey}
+					class={['h-8 font-mono text-xs', loading && 'pr-7']}
+					placeholder="Search Google or type a URL"
 					aria-label="Address"
 					inputmode="url"
+					enterkeyhint="go"
 					autocomplete="off"
+					autocapitalize="off"
 					spellcheck={false}
 				/>
+				{#if loading}
+					<Spinner
+						class="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+						aria-label="Loading"
+					/>
+				{/if}
 			</form>
 			<span
 				class={styles.dot()}
@@ -649,6 +758,9 @@
 					>
 						{tab.title || tab.url || 'New tab'}
 					</button>
+					{#if tab.loading}
+						<Spinner class="size-3 shrink-0 text-muted-foreground" aria-label="Loading" />
+					{/if}
 					<button
 						type="button"
 						class="text-muted-foreground hover:text-foreground"
@@ -683,8 +795,18 @@
 				style={canvasTransform}
 				tabindex="0"
 				aria-label="Live view of the browser. Click to interact; keys go to the page."
+				onpointerenter={(event) => (pointerOnScreen = event.pointerType === 'mouse')}
+				onpointerleave={() => (pointerOnScreen = false)}
 				{@attach inputAttachment}
 			></canvas>
+			{#if loading && frame}
+				<div class={styles.progress()} role="progressbar" aria-label="Loading the page">
+					<div class={styles.progressBar()}></div>
+				</div>
+			{/if}
+			{#if linkShown && !(agentViewOpen && agentView.inspecting)}
+				<div class={styles.status()} aria-hidden="true">{linkShown}</div>
+			{/if}
 			{#if markStyle}
 				<div class={styles.marks()} style={canvasTransform} aria-hidden="true">
 					<div class={styles.mark()} style={markStyle}></div>

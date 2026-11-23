@@ -60,6 +60,9 @@ export type LiveNotice = { type: 'notice'; level: 'info' | 'error'; message: str
 /** Where the page's text fields are (0..1 of the frame): a tap there opens the device keyboard */
 export type LiveFields = { type: 'fields'; fields: FieldBox[] };
 
+/** The link under the pointer on the live view (null: none), for the status bubble */
+export type LiveLink = { type: 'link'; url: string | null };
+
 /**
  * What the agent view asks, by request id: a view (`page` / `find` read from the panel's own
  * position), the last view sent to the agent, an action by ref (the agent's path, guard

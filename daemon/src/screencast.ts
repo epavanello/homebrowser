@@ -72,6 +72,33 @@ function editableBoxes(): { x: number; y: number; width: number; height: number 
 	return boxes;
 }
 
+/** The link under the pointer is looked up at most this often while the mouse moves */
+const LINK_PROBE_MS = 120;
+
+/**
+ * The link at a point of the viewport (CSS px), through open shadow roots, as the absolute URL
+ * a browser's status bubble shows; null when there is none or it is not a web URL. Runs inside
+ * the page (isolated world).
+ */
+function linkAt([x, y]: [number, number]): string | null {
+	let el: Element | null = document.elementFromPoint(x, y);
+	while (el?.shadowRoot) {
+		const inner = el.shadowRoot.elementFromPoint(x, y);
+		if (!inner || inner === el) break;
+		el = inner;
+	}
+	for (let node: Node | null = el; node;) {
+		if (node instanceof Element && (node.localName === 'a' || node.localName === 'area')) {
+			const href = (node as HTMLAnchorElement).href;
+			if (typeof href === 'string' && href) {
+				return /^https?:/i.test(href) ? href.slice(0, 2000) : null;
+			}
+		}
+		node = node.parentNode ?? (node instanceof ShadowRoot ? node.host : null);
+	}
+	return null;
+}
+
 /** Above this many queued bytes on the relay socket, frames wait */
 const MAX_BUFFERED = 512 * 1024;
 
@@ -80,6 +107,12 @@ export class LiveView {
 	#send: (frame: Uint8Array) => void;
 	#buffered: () => number;
 	#sendFields: (tabId: string, fields: FieldBox[]) => void = () => {};
+	#sendLink: (tabId: string, url: string | null) => void = () => {};
+	/** The last link sent, and the pointer position still to probe */
+	#lastLink: string | null = null;
+	#probeAt: { x: number; y: number } | null = null;
+	#probeTimer: NodeJS.Timeout | null = null;
+	#watched = new WeakSet<Page>();
 	#lastScan = 0;
 	#scanTimer: NodeJS.Timeout | null = null;
 	#lastFields = '';
@@ -107,6 +140,43 @@ export class LiveView {
 	/** Where editable-field positions go (the relay link) */
 	onFields(send: (tabId: string, fields: FieldBox[]) => void): void {
 		this.#sendFields = send;
+	}
+
+	/** Where the URL of the link under the pointer goes (the relay link) */
+	onLink(send: (tabId: string, url: string | null) => void): void {
+		this.#sendLink = send;
+	}
+
+	/** Throttled: one probe every LINK_PROBE_MS at most, always at the latest position */
+	#scheduleProbe(x: number, y: number): void {
+		if (!this.#options) return;
+		this.#probeAt = { x, y };
+		if (this.#probeTimer) return;
+		this.#probeTimer = setTimeout(() => void this.#probe(), LINK_PROBE_MS);
+	}
+
+	async #probe(): Promise<void> {
+		const at = this.#probeAt;
+		this.#probeAt = null;
+		const page = this.#page;
+		const url =
+			at && page
+				? await page
+						.mainFrame()
+						.evaluate(linkAt, [at.x, at.y] as [number, number])
+						.catch(() => null)
+				: null;
+		this.#probeTimer = null;
+		if (page === this.#page) this.#setLink(url);
+		// The pointer moved meanwhile: look again where it is now
+		const next = this.#probeAt as { x: number; y: number } | null;
+		if (next) this.#scheduleProbe(next.x, next.y);
+	}
+
+	#setLink(url: string | null): void {
+		if (url === this.#lastLink) return;
+		this.#lastLink = url;
+		this.#sendLink(this.#page ? (this.#browser.idOf(this.#page) ?? '') : '', url);
 	}
 
 	/** Coalesced: at most one scan every FIELD_SCAN_MS, and one shortly after the last change */
@@ -164,6 +234,7 @@ export class LiveView {
 	async stop(): Promise<void> {
 		this.#options = null;
 		this.#lastFields = '';
+		this.#lastLink = null;
 		// Nobody watches any more: the agent works in the normal window again
 		const changed = this.#fitted !== null || this.#zoom !== 1;
 		this.#fitted = null;
@@ -177,9 +248,18 @@ export class LiveView {
 		this.#switching = this.#switching
 			.then(async () => {
 				await this.#detach();
+				// Another tab: no link under the pointer until it moves
+				this.#setLink(null);
 				const page = this.#browser.activePage();
 				const options = this.#options;
 				if (!page || !options) return;
+				if (!this.#watched.has(page)) {
+					this.#watched.add(page);
+					// A new document: the old link is gone from under the pointer
+					page.on('framenavigated', (frame) => {
+						if (frame === page.mainFrame() && page === this.#page) this.#setLink(null);
+					});
+				}
 				const session = await page.context().newCDPSession(page);
 				this.#session = session;
 				this.#page = page;
@@ -320,7 +400,8 @@ export class LiveView {
 				const page = this.#browser.activePage();
 				if (!page) return;
 				const options = { waitUntil: 'commit' as const, timeout: 30_000 };
-				if (input.action === 'back') await page.goBack(options).catch(() => {});
+				if (input.action === 'stop') await this.#browser.stopLoading();
+				else if (input.action === 'back') await page.goBack(options).catch(() => {});
 				else if (input.action === 'forward') await page.goForward(options).catch(() => {});
 				else await page.reload(options).catch(() => {});
 				return;
@@ -362,6 +443,8 @@ export class LiveView {
 					clickCount: input.clickCount,
 					modifiers: input.modifiers
 				});
+				// Mouse only: touch viewers send no hover, and a press may navigate
+				if (input.event === 'move' && this.#buttons === 0) this.#scheduleProbe(x, y);
 				return;
 			}
 			case 'wheel':
@@ -373,6 +456,8 @@ export class LiveView {
 					deltaY: input.deltaY,
 					modifiers: input.modifiers
 				});
+				// Scrolling moves the page under a still pointer
+				this.#scheduleProbe(clamp(input.x) * width, clamp(input.y) * height);
 				return;
 			case 'key': {
 				const printable = input.key.length === 1 && (input.modifiers & (2 | 4)) === 0;

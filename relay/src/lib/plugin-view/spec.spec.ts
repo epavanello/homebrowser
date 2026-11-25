@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { checkView, readText, viewImages } from './spec.ts';
+import { checkView, readText, schemaOfData, viewImages } from './spec.ts';
 
 const output = {
 	type: 'object',
@@ -318,5 +318,49 @@ describe('nested values (With)', () => {
 			ok: false,
 			problems: ['view.value: $.count is number in the output schema, not an object.']
 		});
+	});
+});
+
+describe('views of prepared data (schemaOfData)', () => {
+	const data = {
+		items: [
+			{ title: 'Golf', price: 12500, photos: ['https://img/1.jpg'], km: null },
+			{ title: 'Polo', price: '9.900 €', photos: [], km: 80000, dealer: { name: 'Auto Srl' } }
+		]
+	};
+	test('arrays merge their elements; mixed scalars are text, missing values nullable', () => {
+		expect(schemaOfData(data)).toEqual({
+			type: 'object',
+			properties: {
+				items: {
+					type: 'array',
+					items: {
+						type: 'object',
+						properties: {
+							title: { type: 'string' },
+							price: { type: 'string' },
+							photos: { type: 'array', items: { type: 'string' } },
+							km: { type: ['number', 'null'] },
+							dealer: { type: 'object', properties: { name: { type: 'string' } } }
+						}
+					}
+				}
+			}
+		});
+	});
+	test('a view is checked against the data it shows', () => {
+		const table = {
+			type: 'Table',
+			rows: '$.items',
+			columns: [
+				{ label: 'Car', value: '$.title' },
+				{ label: 'Km', value: '$.km' },
+				{ label: 'Dealer', value: '$.dealer.name' }
+			]
+		};
+		expect(checkView(table, schemaOfData(data))).toMatchObject({ ok: true });
+		expect(
+			checkView({ ...table, columns: [{ label: 'Year', value: '$.year' }] }, schemaOfData(data))
+		).toMatchObject({ ok: false, problems: [expect.stringContaining('fields of $: title')] });
 	});
 });

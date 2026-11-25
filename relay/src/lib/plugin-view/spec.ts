@@ -588,6 +588,79 @@ export function checkView(raw: unknown, outputSchema: unknown): ViewCheck {
 }
 
 /**
+ * A JSON Schema for some data, read from the data itself: a view written for data the agent
+ * prepared (`plugin_present`) is checked against it, like a plugin's view against its output
+ * schema. Arrays merge the shapes of their elements; a field that is sometimes missing or
+ * null is nullable; text and numbers mixed in one field show as text.
+ */
+export function schemaOfData(data: unknown): Schema {
+	type Shape = {
+		type?: 'string' | 'number' | 'boolean' | 'object' | 'array' | 'mixed';
+		nullable?: boolean;
+		properties?: Map<string, Shape>;
+		items?: Shape;
+	};
+	const scalars = ['string', 'number', 'boolean'];
+
+	const merge = (a: Shape, b: Shape): Shape => {
+		const nullable = a.nullable || b.nullable;
+		if (!a.type) return { ...b, nullable };
+		if (!b.type) return { ...a, nullable };
+		if (a.type !== b.type) {
+			const text = scalars.includes(a.type) && scalars.includes(b.type);
+			return { type: text ? 'string' : 'mixed', nullable };
+		}
+		if (a.type === 'array') return { type: 'array', nullable, items: merge(a.items!, b.items!) };
+		if (a.type === 'object') {
+			const properties = new Map(a.properties);
+			for (const [key, field] of b.properties!) {
+				const known = properties.get(key);
+				properties.set(key, known ? merge(known, field) : field);
+			}
+			return { type: 'object', nullable, properties };
+		}
+		return { type: a.type, nullable };
+	};
+
+	const shapeOf = (value: unknown, depth: number): Shape => {
+		if (value === null || value === undefined) return { nullable: true };
+		if (depth > 12) return { type: 'mixed' };
+		if (Array.isArray(value)) {
+			let items: Shape = {};
+			for (const item of value.slice(0, 200)) items = merge(items, shapeOf(item, depth + 1));
+			return { type: 'array', items };
+		}
+		if (typeof value === 'object') {
+			const properties = new Map<string, Shape>();
+			for (const [key, field] of Object.entries(value).slice(0, 200)) {
+				properties.set(key, shapeOf(field, depth + 1));
+			}
+			return { type: 'object', properties };
+		}
+		const type = typeof value;
+		return type === 'string' || type === 'number' || type === 'boolean'
+			? { type }
+			: { type: 'mixed' };
+	};
+
+	const toSchema = (shape: Shape): Schema => {
+		if (!shape.type) return shape.nullable ? { type: 'null' } : {};
+		if (shape.type === 'mixed') return {};
+		const schema: Schema = { type: shape.nullable ? [shape.type, 'null'] : shape.type };
+		if (shape.properties) {
+			// No prototype: a field named like an Object method is just a field
+			const properties: Schema = Object.create(null);
+			for (const [key, field] of shape.properties) properties[key] = toSchema(field);
+			schema.properties = properties;
+		}
+		if (shape.items) schema.items = toSchema(shape.items);
+		return schema;
+	};
+
+	return toSchema(shapeOf(data, 0));
+}
+
+/**
  * Every image URL the view would show for `data`, so the relay can turn them into signed
  * links through itself (the chat loads images from the relay only).
  */
@@ -659,4 +732,6 @@ export type ViewPayload = {
 	images: Record<string, string>;
 	/** Why there is nothing to show (failed, paused) */
 	message?: string;
+	/** Data the agent prepared (`plugin_present`), not a run's result as it came */
+	byAgent?: boolean;
 };

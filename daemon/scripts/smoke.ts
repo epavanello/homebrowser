@@ -753,8 +753,29 @@ async function pluginFlows(origin: string) {
 		!headless._meta?.['homebrowser/view'] && headless.structuredContent === undefined,
 		'plugin_run (headless) sends no panel payload'
 	);
+	const kept = { ...viaResult, items: viaResult.items.slice(0, 1) };
+	const presented = await rpc('tools/call', {
+		name: 'plugin_present',
+		arguments: { plugin: 'fixture.feed', data: kept, title: 'One kept' }
+	});
+	const shown = presented._meta?.['homebrowser/view'];
+	assert(
+		shown?.byAgent === true &&
+			shown.view?.type === 'Stack' &&
+			shown.data?.items?.length === 1 &&
+			shown.plugin.title === 'One kept',
+		`plugin_present draws prepared data with the plugin's view: ${JSON.stringify(presented).slice(0, 300)}`
+	);
+	const ownView = await callText('plugin_present', {
+		data: { rows: [{ id: 'a', score: 3 }] },
+		view: { type: 'Table', rows: '$.rows', columns: [{ label: 'Year', value: '$.year' }] }
+	});
+	assert(
+		ownView.isError && ownView.text.includes('$.year is not in data'),
+		`plugin_present checks a free view against the data: ${ownView.text.slice(0, 300)}`
+	);
 	step(
-		'plugin_save → plugin_search → plugin_describe → plugin_run / plugin_show (input validated, defaults)'
+		'plugin_save → plugin_search → plugin_describe → plugin_run / plugin_show / plugin_present (input validated, defaults)'
 	);
 	if (process.env.HOST_URL) await pluginViewFlows(process.env.HOST_URL);
 

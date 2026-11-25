@@ -28,13 +28,17 @@ import {
 	runnableRef,
 	saveVersion,
 	sourceOf,
-	statusLine
+	statusLine,
+	type Spec
 } from '#lib/server/plugins/store.ts';
 import {
 	blockSchema,
+	checkView,
+	schemaOfData,
 	STAT_ICONS,
 	VIEW_META_KEY,
 	viewImages,
+	type Block,
 	type ViewPayload
 } from '#lib/plugin-view/spec.ts';
 import { signImages } from '#lib/server/plugins/media.ts';
@@ -43,6 +47,8 @@ import type { McpRequestContext } from './endpoint.ts';
 
 const WAIT_MS = 45_000;
 const MAX_LOGS = 4000;
+/** plugin_present: what the owner should see, not everything gathered */
+const MAX_PRESENT = 200_000;
 
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
 const failure = (value: string): CallToolResult => ({
@@ -281,8 +287,8 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 			{
 				title: panel ? 'Run a plugin and show its result' : 'Run a plugin',
 				description: panel
-					? 'Like plugin_run, and the result is also shown to the owner in the chat as cards (the plugin\'s view). Use it when the owner wants to see the result ("show me", "give me the latest posts"); for your own reading (exploring, deciding, chaining runs) use plugin_run, which draws nothing.'
-					: "Run a saved plugin in the owner's browser (a tab of its own, on the active machine) and get its JSON result, with nothing drawn in the chat: for your own reading. To show the result to the owner as cards, use plugin_show. Input must match the plugin's schema (plugin_describe). Actions that pay, buy, book, send or delete pause it for the owner's approval: then call script_resume.",
+					? 'Like plugin_run, and the result is also shown to the owner in the chat as cards (the plugin\'s view). Use it when the owner wants to see one run\'s result as it comes ("show me my notifications"). To search, compare or go through several pages, use plugin_run (draws nothing), then show what you kept once with plugin_present.'
+					: "Run a saved plugin in the owner's browser (a tab of its own, on the active machine) and get its JSON result, with nothing drawn in the chat: for your own reading. To show the owner one run as cards, use plugin_show; to show results you gathered and filtered, plugin_present. Input must match the plugin's schema (plugin_describe). Actions that pay, buy, book, send or delete pause it for the owner's approval: then call script_resume.",
 				inputSchema: z.object({
 					name: z.string().min(1).max(64),
 					input: z.record(z.string(), z.unknown()).optional().describe('Input object (default {})')
@@ -376,6 +382,111 @@ export function registerPluginTools(server: McpServer, ctx: McpRequestContext): 
 		);
 	registerRun('plugin_run', false);
 	registerRun('plugin_show', true);
+
+	/**
+	 * Shows data the agent prepared (merged from several runs, filtered, ranked) with a plugin's
+	 * view or a view of its own: nothing runs. The same panel as plugin_show, labelled as
+	 * prepared by the agent. Images come only from the named plugin's hosts.
+	 */
+	server.registerTool(
+		'plugin_present',
+		{
+			title: 'Show prepared results',
+			description:
+				"Show the owner data you prepared, as cards, without running anything: after gathering results with plugin_run (several pages or searches), merged, filtered or ranked, call it once with what is worth seeing. With plugin, data keeps that plugin's output shape (plugin_describe) and is drawn with its view; add view to lay it out your way (a Table to compare, Stats, fields you computed). Images show only with plugin (from its hosts). The owner sees it as prepared by you: show what the results say, nothing invented.",
+			inputSchema: z.object({
+				data: z.unknown().describe('The JSON to show, e.g. { items: [...] }'),
+				plugin: z
+					.string()
+					.min(1)
+					.max(64)
+					.optional()
+					.describe('The plugin the data comes from: its view, output shape and image hosts'),
+				view: z
+					.record(z.string(), z.unknown())
+					.optional()
+					.describe(
+						"Optional: blocks bound to paths in data, as in plugin_save's view; paths are checked against data. Omit to use the plugin's view"
+					),
+				title: z
+					.string()
+					.min(1)
+					.max(120)
+					.optional()
+					.describe('Heading above the cards, e.g. "5 cars under €15k"')
+			}),
+			annotations: { readOnlyHint: true, openWorldHint: false },
+			_meta: { ui: { resourceUri: PLUGIN_VIEW_URI }, 'ui/resourceUri': PLUGIN_VIEW_URI }
+		},
+		async ({ data: raw, plugin: name, view, title }) => {
+			if (!name && !view) return failure('Pass plugin (to use its view), view (blocks), or both.');
+			// Some clients send JSON as a string
+			let data: unknown = raw ?? null;
+			if (typeof data === 'string') {
+				try {
+					data = JSON.parse(data);
+				} catch {
+					return failure('data must be JSON (an object or an array).');
+				}
+			}
+			if (JSON.stringify(data).length > MAX_PRESENT) {
+				return failure(
+					`data is too large: keep what the owner should see (under ${MAX_PRESENT / 1000} kB).`
+				);
+			}
+
+			let spec: Spec | null = null;
+			if (name) {
+				const entry = await getPlugin(ctx.userId, name);
+				if (!entry) return failure(`No plugin named "${name}". plugin_search lists them.`);
+				const ref = isDisabled(entry) ? null : runnableRef(entry);
+				spec = ref === null ? null : await getSpec(entry, ref);
+				if (!spec) return failure(`${name} is disabled or has no runnable version.`);
+			}
+
+			let block: Block;
+			if (view) {
+				const checked = checkView(view, schemaOfData(data));
+				if (!checked.ok) {
+					return failure(
+						`The view does not fit the data:\n- ${checked.problems.join('\n- ').replaceAll('the output schema', 'data')}\n\n${VIEW_SUMMARY}`
+					);
+				}
+				block = checked.view;
+			} else {
+				const saved = spec?.view ? blockSchema.safeParse(spec.view) : null;
+				if (!saved?.success) return failure(`${name} has no view: pass a view too.`);
+				if (spec!.outputSchema) {
+					const parsed = parseValue(spec!.outputSchema, data, 'data');
+					if (!parsed.ok) {
+						return failure(
+							`${parsed.error}\nWith ${name}'s view, data keeps its output shape: ${schemaToType(spec!.outputSchema)}\nTo show another shape, pass a view too.`
+						);
+					}
+					data = parsed.data;
+				}
+				block = saved.data;
+			}
+
+			const wanted = viewImages(block, data);
+			const payload: ViewPayload = {
+				plugin: {
+					name: name ?? '',
+					version: spec?.label ?? '',
+					title: title ?? spec?.title ?? 'Results'
+				},
+				status: 'completed',
+				view: block,
+				data,
+				images: spec ? signImages(wanted, spec.hosts) : {},
+				byAgent: true
+			};
+			await log('plugin_present', name ?? 'view', null);
+			const note =
+				!spec && wanted.length ? ' Images are not shown: pass plugin for its hosts.' : '';
+			return { ...text(`Shown to the owner.${note}`), _meta: { [VIEW_META_KEY]: payload } };
+		}
+	);
 
 	server.registerTool(
 		'script_run',

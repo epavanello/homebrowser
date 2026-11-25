@@ -36,7 +36,7 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
 - **Agent page views** (`daemon/src/view.ts` in the page, `daemon/src/views.ts` in the daemon):
   only what is actually rendered on screen, as short pseudo-markdown with refs on interactive
   elements: `[Link → host/path e12]`, `[button "Search" e5]`, `[textbox "From" = "Milano" e7
-  required]`, `[slider "Price" = 20 min=0 max=143 e8]`, `(x) Radio`, `[x] Checkbox`, `f1e3`
+required]`, `[slider "Price" = 20 min=0 max=143 e8]`, `(x) Radio`, `[x] Checkbox`, `f1e3`
   inside iframes. **Generic web patterns only, simplicity over precision**: visibility from CSS
   and layout (display, visibility, opacity, content-visibility, boxes of at least 2 px, clipping,
   off-page; aria-hidden is not invisibility: a value drawn in pieces for the eye next to its 1px
@@ -69,7 +69,7 @@ relay would dial `ws://<machine>:<port>` instead of accepting the connection.
 - **Incremental reading**: every action returns the first ~4 screens from the scroll position
   (at most ~8,000 characters) and says what is left; `browser_read({ page })` scrolls the real
   page to the next chunk (lazy and infinite lists load, as for a person) and `browser_read({ find
-  })` searches the whole view. Tabs idle for 30 minutes are closed at the next request, and at
+})` searches the whole view. Tabs idle for 30 minutes are closed at the next request, and at
   most 8 stay open; never the active tab, a tab with a pending approval or a running script's.
 - **Camoufox**: rejected as the default because it is Firefox (Juggler protocol, no CDP, so no
   `Page.startScreencast` and no `Input.dispatch*`), and the live view is central to the project.
@@ -298,6 +298,14 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   must exist in the output schema with a type the block can show; otherwise `plugin_save` fails
   with the path, the problem and the fields that do exist. Results are checked against the
   output schema at every run, so a view always meets data of the shape it was checked against.
+- **Showing prepared results (`plugin_present`).** While searching, the agent runs plugins with
+  `plugin_run` (nothing drawn), possibly many times; then it shows what it kept once, in the same
+  panel, without running anything. With `plugin`, the data must keep that plugin's output shape
+  and is drawn with its view; with `view`, the agent lays the data out its own way (a Table to
+  compare, computed fields), and the view is checked against a schema read from the data
+  (`schemaOfData`). Images are signed only for the named plugin's hosts; without one there are
+  none. The panel labels it "Prepared by the agent", since the data no longer comes straight
+  from a run.
   Images are loaded from the relay only (`/plugin-media`, signed links for https URLs on the
   plugin's hosts): the panel contacts no third party and cannot be used to send data out.
 - **Why not plain Playwright code in the daemon**: a script holding the real `page` could read

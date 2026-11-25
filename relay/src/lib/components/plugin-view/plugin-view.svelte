@@ -34,7 +34,13 @@
 	{:else}
 		<div class={styles.heading()}>
 			<span class={styles.name()}>{payload.plugin.title}</span>
-			<span class={styles.version()}>{payload.plugin.name} · {payload.plugin.version}</span>
+			<span class={styles.version()}>
+				{#if payload.byAgent}
+					Prepared by the agent{payload.plugin.name ? ` · from ${payload.plugin.name}` : ''}
+				{:else}
+					{payload.plugin.name} · {payload.plugin.version}
+				{/if}
+			</span>
 		</div>
 		{#if payload.status !== 'completed'}
 			<p class={styles.notice()}>{payload.message ?? 'The plugin did not complete.'}</p>

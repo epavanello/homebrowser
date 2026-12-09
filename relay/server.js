@@ -17,7 +17,16 @@ const { handler } = await import('./build/handler.js');
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
 
-const server = createServer(handler);
+// A PUT on a staged-file link streams straight to disk (src/lib/server/staged.ts), before the
+// handler and its request body limit (BODY_SIZE_LIMIT, 1M): videos are larger than that.
+const server = createServer((request, response) => {
+	const stagedPut = globalThis.__homebrowserStagedPut;
+	if (stagedPut && request.method === 'PUT' && request.url?.startsWith('/staged/')) {
+		void stagedPut(request, response);
+		return;
+	}
+	handler(request, response);
+});
 server.on('upgrade', (request, socket, head) => {
 	const upgrade = globalThis.__homebrowserUpgrade;
 	if (upgrade) upgrade(request, socket, head);

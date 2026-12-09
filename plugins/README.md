@@ -35,15 +35,16 @@ plugins/
      type Input = { count?: number };
 
      export default async function run(page: Page, input: Input) {
-     	await page.goto('https://example.com/feed');
-     	// …
-     	return { items };
+       await page.goto("https://example.com/feed");
+       // …
+       return { items };
      }
      ```
 
      The parameter type must accept what the input schema allows (it is checked when the plugin
      runs). Only `import type` is allowed: scripts run in a sandbox with `page` and nothing else.
      A plugin saved by an agent (the body of the function) works too: wrap it in this function.
+
    - `example`: an **invented** result (two or three items, fictional people and text, never
      your real data) that matches the output schema. The plugin page and the directory draw it
      with the view. Its images are files in `media/` (`"avatar": "media/avatar-1.svg"`; svg,
@@ -65,7 +66,8 @@ plugins/
   and what is allowed, before touching the page (`relay/src/lib/server/plugins/plugin-inputs.spec.ts`
   checks it), and offers `dryRun` (fill everything, do not post).
 - Files to upload are public https URLs in the input; `locator.setInputFiles(urls)` makes the
-  daemon download them (images and videos only) and set them on the `<input type=file>`.
+  daemon download them (images and videos only) and set them on the `<input type=file>`. An
+  agent with a local file stages it first with the `file_stage` tool, which returns such a URL.
 - Declare every host the script opens or whose images the view shows; nothing else is reachable.
 - Return what callers need, not everything the site sends: every field costs tokens on every run.
 - No secrets, no tracking, no calls to third parties (the sandbox has no network anyway).

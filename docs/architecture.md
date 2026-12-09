@@ -249,6 +249,17 @@ page-lib.ts`) before running them, so mistakes come back as type errors with lin
   can thus only make the browser upload files that are already public on the web, never the
   owner's own. Long downloads answer `pending` and the page library asks again, so no RPC
   outlives its timeout.
+- **Staged files** (`relay/src/lib/server/staged.ts`, MCP tool `file_stage`). An agent whose
+  image or video exists only in its own sandbox turns it into such a URL on the relay: inline
+  base64 (up to 700 KB, the request body limit is 1 MB), a public https URL the relay fetches
+  (same checks as the daemon's downloads, useful when a host serves media as
+  `application/octet-stream`), or a signed `PUT` link the agent's shell uploads to (`curl -T`,
+  up to 512 MB). `server.js` streams that PUT to disk before SvelteKit, so its body limit does
+  not apply. The type is read from the bytes (only the daemon's image and video types), the
+  file is served with `nosniff`, `Content-Disposition: attachment` and a sandbox CSP, links are
+  HMAC-signed (GET and PUT signatures differ; a PUT link works once), files are kept for an hour
+  next to the database (`/data/staged`) and swept every 5 minutes, at most 1 GB per owner. The
+  daemon is unchanged: it downloads the staged URL like any other.
 - **Approvals pause the run.** The approval is created exactly like an agent action's; the runner
   stops the script. `script_resume` waits for the decision and runs the script again from the
   start: calls before the paused one get their recorded answers (the browser is not touched

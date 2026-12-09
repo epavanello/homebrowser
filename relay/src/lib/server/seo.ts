@@ -21,6 +21,7 @@ export const PRIVATE_PREFIXES = [
 	'/m/',
 	'/plugins',
 	'/plugin-media',
+	'/staged/',
 	'/approvals',
 	'/activity',
 	'/settings',

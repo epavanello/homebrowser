@@ -11,6 +11,8 @@ import { pruneActivity } from '#lib/server/activity.ts';
 import { auth } from '#lib/server/auth.ts';
 // Registers the WebSocket upgrade handler (`server.js` and the dev plugin call it)
 import '#lib/server/hub/index.ts';
+// Registers the staged-file PUT handler (`server.js` calls it) and expires staged files
+import { sweep } from '#lib/server/staged.ts';
 import { isBearerOnlyPath, isCrossSiteFormRequest, securityHeaders } from '#lib/server/security.ts';
 import { isIndexable } from '#lib/server/seo.ts';
 import { relayVersionText } from '#lib/server/version.ts';
@@ -20,6 +22,8 @@ export const init: ServerInit = () => {
 	console.log(`[relay] code ${relayVersionText()}`);
 	void pruneActivity().catch(() => {});
 	setInterval(() => void pruneActivity().catch(() => {}), 24 * 60 * 60_000).unref();
+	void sweep().catch(() => {});
+	setInterval(() => void sweep().catch(() => {}), 5 * 60_000).unref();
 };
 
 const headers = securityHeaders({ production: !dev });

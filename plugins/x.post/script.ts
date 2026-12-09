@@ -220,9 +220,29 @@ export default async function run(page: Page, input: Input) {
 	if (problems.length) throw new Error('Nothing was posted. ' + problems.join(' '));
 
 	// ── The composer ───────────────────────────────────────────────────────────────────
+	// Two composers are in the wild: the classic one (data-testid attributes) and X's 2026 redesign
+	// (ARIA names and plain textareas only). `modern` is read once the composer is open.
 	const D = '[role="dialog"] ';
-	const box = (i: number) => page.locator(`${D}[data-testid="tweetTextarea_${i}"]`);
-	const postButton = page.locator(`${D}[data-testid="tweetButton"]`);
+	const composer = () =>
+		page
+			.locator(
+				'[role="dialog"]:has(textarea), [role="dialog"]:has([data-testid="tweetTextarea_0"])'
+			)
+			.last();
+	let modern = false;
+	const box = (i: number) =>
+		modern
+			? composer().locator('textarea').nth(i)
+			: page.locator(`${D}[data-testid="tweetTextarea_${i}"]`);
+	/** The composer's main button: Post, Reply or Schedule (with "all" for a thread) */
+	const postButton = async () => {
+		if (!modern) return page.locator(`${D}[data-testid="tweetButton"]`);
+		for (const name of ['Post all', 'Post', 'Reply all', 'Reply', 'Schedule all', 'Schedule']) {
+			const button = composer().getByRole('button', { name, exact: true });
+			if (await button.count()) return button.last();
+		}
+		return composer().getByRole('button', { name: 'Post', exact: true });
+	};
 	const notes: string[] = [];
 	let communityName: string | null = null;
 
@@ -242,9 +262,7 @@ export default async function run(page: Page, input: Input) {
 	if (replyId || quoteId) {
 		const id = (replyId ?? quoteId)!;
 		await page.goto(`https://x.com/i/status/${id}`);
-		const target = page
-			.locator(`article[data-testid="tweet"]:has(a[href$="/status/${id}"])`)
-			.first();
+		const target = page.locator(`article:has(a[href$="/status/${id}"])`).first();
 		try {
 			await target.waitFor({ timeout: 20000 });
 		} catch {
@@ -253,21 +271,25 @@ export default async function run(page: Page, input: Input) {
 			);
 		}
 		if (replyId) {
-			const reply = target.locator('[data-testid="reply"]');
+			const reply = target.locator('[data-testid="reply"], button[aria-label$="Reply"]').first();
 			if (!(await reply.isEnabled()))
 				throw new Error(
 					'Nothing was posted. The author limits who can reply to this post, and the owner is not allowed.'
 				);
 			await reply.click();
 		} else {
-			await target.locator('[data-testid="retweet"]').click();
+			await target.locator('[data-testid="retweet"], button[aria-label$="Repost"]').first().click();
 			await page.getByRole('menuitem', { name: 'Quote' }).click();
 		}
 	} else {
 		await page.goto('https://x.com/compose/post');
 	}
 	try {
-		await box(0).waitFor({ timeout: 20000 });
+		await page
+			.locator(`${D}[data-testid="tweetTextarea_0"], ${D}textarea`)
+			.first()
+			.waitFor({ timeout: 20000 });
+		modern = (await page.locator(`${D}[data-testid="tweetTextarea_0"]`).count()) === 0;
 	} catch {
 		throw new Error(
 			'Nothing was posted. The X composer did not open: is the owner logged in to x.com?'
@@ -292,7 +314,9 @@ export default async function run(page: Page, input: Input) {
 			verified: ['Checkmark users', 'Verified accounts'],
 			mentioned: ['Only accounts you mention']
 		};
-		const opener = page.locator(D).getByRole('button', { name: 'Everyone can reply' });
+		let opener = page.locator(D).getByRole('button', { name: 'Everyone can reply' });
+		if (!(await opener.count()))
+			opener = page.locator(D).getByRole('button', { name: 'Who can reply' });
 		if (!(await opener.count()))
 			throw new Error('Nothing was posted. X shows no "who can reply" choice here.');
 		await opener.first().click();
@@ -315,7 +339,7 @@ export default async function run(page: Page, input: Input) {
 
 	const waitReady = async (what: string) => {
 		for (let i = 0; i < 180; i++) {
-			if (await postButton.isEnabled()) return;
+			if (await (await postButton()).isEnabled()) return;
 			await page.waitForTimeout(1000);
 		}
 		throw new Error(
@@ -325,7 +349,9 @@ export default async function run(page: Page, input: Input) {
 
 	for (const [i, post] of posts.entries()) {
 		if (i > 0) {
-			const add = page.locator(`${D}[data-testid="addButton"]`);
+			const add = page.locator(
+				`${D}[data-testid="addButton"], ${D}button[aria-label="Add another post"]`
+			);
 			if (!(await add.count()))
 				throw new Error(
 					'Nothing was posted. X offers no "add post" button here (threads are not available for this audience).'
@@ -337,7 +363,7 @@ export default async function run(page: Page, input: Input) {
 		else await box(i).click();
 		if (post.media.length) {
 			await page
-				.locator(`${D}input[data-testid="fileInput"]`)
+				.locator(`${D}input[data-testid="fileInput"], ${D}input[type="file"]`)
 				.first()
 				.setInputFiles(post.media.map((m) => m.url));
 			await waitReady(`attaching the media of post ${i + 1}`);
@@ -348,7 +374,109 @@ export default async function run(page: Page, input: Input) {
 	// ── Schedule: X's own dialog (Month, Day, Year, Hour, Minute in the browser's zone) ──
 	let scheduledFor: string | null = null;
 	let scheduledAt: number | null = null;
-	if (when) {
+	const two = (n: number) => String(n).padStart(2, '0');
+	const MONTH_NAMES = [
+		'January',
+		'February',
+		'March',
+		'April',
+		'May',
+		'June',
+		'July',
+		'August',
+		'September',
+		'October',
+		'November',
+		'December'
+	];
+	if (when && modern) {
+		// The redesign: a calendar (month pages, one button per day), a 24 h time field and the
+		// browser's zone written as "GMT+1"
+		const opener = composer().locator('button[aria-label="Schedule post"]');
+		if (!(await opener.count()))
+			throw new Error('Nothing was posted. X offers no Schedule button in this composer.');
+		await opener.first().click();
+		const panel = page
+			.locator('[role="dialog"]')
+			.filter({ hasText: 'View Scheduled Posts' })
+			.last();
+		const time = panel.getByRole('textbox', { name: 'Enter a time' });
+		try {
+			await time.waitFor({ timeout: 10000 });
+		} catch {
+			throw new Error('Nothing was posted. X changed its Schedule dialog (no time field).');
+		}
+		const zone = /GMT(?:([+-])(\d{1,2})(?::?(\d{2}))?)?/.exec(await panel.innerText());
+		if (!zone) {
+			await page.keyboard.press('Escape');
+			throw new Error(
+				"Nothing was posted. Could not read the browser's time zone in X's Schedule dialog."
+			);
+		}
+		const browserOffset =
+			(zone[1] === '-' ? -1 : 1) * (Number(zone[2] ?? 0) * 60 + Number(zone[3] ?? 0));
+		let fields = when.fields;
+		if (when.offset !== null) {
+			const at =
+				Date.UTC(fields[0]!, fields[1]! - 1, fields[2]!, fields[3]!, fields[4]!) -
+				when.offset * 60000;
+			const local = new Date(at + browserOffset * 60000);
+			fields = [
+				local.getUTCFullYear(),
+				local.getUTCMonth() + 1,
+				local.getUTCDate(),
+				local.getUTCHours(),
+				local.getUTCMinutes()
+			];
+		}
+		const [y, mo, d, h, mi] = fields as [number, number, number, number, number];
+		scheduledAt = Date.UTC(y, mo - 1, d, h, mi) - browserOffset * 60000;
+		const month = `${MONTH_NAMES[mo - 1]} ${y}`;
+		for (let i = 0; i < 24; i++) {
+			if (await panel.getByRole('button', { name: month, exact: true }).count()) break;
+			const next = panel.getByRole('button', {
+				name: 'Next month',
+				exact: true
+			});
+			if (!(await next.count()) || !(await next.isEnabled())) break;
+			await next.click();
+			await page.waitForTimeout(250);
+		}
+		const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
+			new Date(Date.UTC(y, mo - 1, d)).getUTCDay()
+		];
+		const day = panel.getByRole('button', {
+			name: `${weekday}, ${MONTH_NAMES[mo - 1]} ${d}, ${y}`,
+			exact: true
+		});
+		if (!(await day.count()) || !(await day.isEnabled())) {
+			await page.keyboard.press('Escape');
+			throw new Error(
+				`Nothing was posted. X refuses ${y}-${two(mo)}-${two(d)} as a schedule date: it must be in the future and within about 18 months.`
+			);
+		}
+		await day.first().click();
+		await time.fill(`${two(h)}:${two(mi)}`);
+		await time.press('Tab');
+		const confirm = panel.getByRole('button', {
+			name: 'Schedule',
+			exact: true
+		});
+		if (!(await confirm.isEnabled())) {
+			await page.keyboard.press('Escape');
+			throw new Error(
+				'Nothing was posted. X refuses this schedule time: it must be in the future and within about 18 months.'
+			);
+		}
+		await confirm.click();
+		const fmt = `${y}-${two(mo)}-${two(d)}T${two(h)}:${two(mi)}`;
+		scheduledFor = fmt;
+		await waitReady('setting the schedule');
+		// X shows what it understood ("Will send on Sat, Dec 12, 2026 at 9:30 AM")
+		const shown = (await composer().innerText()).match(/Will send on [^\n]+/)?.[0];
+		notes.push(`${shown ?? `Will send on ${fmt}`} (the browser's time zone, ${zone[0]}).`);
+	}
+	if (when && !modern) {
 		const option = page.locator(`${D}[data-testid="scheduleOption"]`);
 		if (!(await option.count()))
 			throw new Error('Nothing was posted. X offers no Schedule button in this composer.');
@@ -415,7 +543,6 @@ export default async function run(page: Page, input: Input) {
 		scheduledAt =
 			Date.UTC(fields[0]!, fields[1]! - 1, fields[2]!, fields[3]!, fields[4]!) -
 			browserOffset * 60000;
-		const two = (n: number) => String(n).padStart(2, '0');
 		const pick = async (i: number, values: string[]) => {
 			for (const v of values) {
 				try {
@@ -454,7 +581,12 @@ export default async function run(page: Page, input: Input) {
 			scheduledFor,
 			scheduledAt: scheduledAt === null ? null : new Date(scheduledAt).toISOString(),
 			url: null,
-			posts: posts.map((p) => ({ id: null, url: null, text: p.text, media: p.media.length })),
+			posts: posts.map((p) => ({
+				id: null,
+				url: null,
+				text: p.text,
+				media: p.media.length
+			})),
 			replyTo: replyId,
 			quote: quoteId,
 			community: communityName,
@@ -464,7 +596,7 @@ export default async function run(page: Page, input: Input) {
 
 	// ── Scheduled: one click, X stores the post (or thread) to send at that time ────────
 	if (when) {
-		await postButton.click();
+		await (await postButton()).click();
 		await page
 			.waitForResponse(
 				(r) => /\/graphql\/[^/]+\/Create\w*Schedul\w*$/.test(r.url().split('?')[0]!),
@@ -523,7 +655,7 @@ export default async function run(page: Page, input: Input) {
 	}
 
 	// ── Publish: one click, X creates every post of the thread in order ───────────────
-	await postButton.click();
+	await (await postButton()).click();
 	const created: { id: string; url: string; text: string; media: number }[] = [];
 	for (let i = 0; i < posts.length; i++) {
 		let data: any;

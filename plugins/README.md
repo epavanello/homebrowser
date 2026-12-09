@@ -35,16 +35,15 @@ plugins/
      type Input = { count?: number };
 
      export default async function run(page: Page, input: Input) {
-       await page.goto("https://example.com/feed");
-       // …
-       return { items };
+     	await page.goto('https://example.com/feed');
+     	// …
+     	return { items };
      }
      ```
 
      The parameter type must accept what the input schema allows (it is checked when the plugin
      runs). Only `import type` is allowed: scripts run in a sandbox with `page` and nothing else.
      A plugin saved by an agent (the body of the function) works too: wrap it in this function.
-
    - `example`: an **invented** result (two or three items, fictional people and text, never
      your real data) that matches the output schema. The plugin page and the directory draw it
      with the view. Its images are files in `media/` (`"avatar": "media/avatar-1.svg"`; svg,

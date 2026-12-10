@@ -1,9 +1,9 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "x.scheduled",
-	"version": 1,
+	"version": 2,
 	"title": "Your scheduled X posts, not sent yet",
-	"description": "Lists the posts the owner scheduled on X (with x.post schedule or on x.com) from X's own FetchScheduledTweets response, soonest first: scheduled id, when X will send it (UTC), the text, the post it replies to or quotes, how many media and the following posts of a scheduled thread. Read only: cancel one with x.delete and its scheduled id. Needs the owner logged in to x.com (otherwise it fails saying so).",
+	"description": "Lists the posts the owner scheduled on X (with x.post schedule or on x.com) from X's own FetchScheduledTweets response, soonest first: scheduled id, when X will send it (UTC), the text, the post it replies to or quotes, how many media and the following posts of a scheduled thread. Read only: cancel one with x.delete and its scheduled id. Needs the owner logged in to x.com (otherwise it fails saying so). On X's 2026 web app the Drafts dialog is read: it shows no ids, so id is empty there.",
 	"category": "social",
 	"tags": ["x", "twitter", "scheduled", "queue"],
 	"author": {

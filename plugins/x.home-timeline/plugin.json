@@ -1,9 +1,9 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "x.home-timeline",
-	"version": 1,
+	"version": 2,
 	"title": "Latest N posts from your X home timeline (For you or Following) as JSON",
-	"description": "Reads the owner's home timeline on x.com (needs the owner logged in) by intercepting the HomeTimeline / HomeLatestTimeline GraphQL responses: no DOM parsing, read only (no likes, posts or follows). Full text even for long posts, t.co links expanded, media links removed, HTML entities decoded. For reposts, author and metrics are the original post's and repostedBy says who reposted it; a quoted post comes as `quoted` with the same shape. Media carry a poster image, whether they are videos and their page on X (where videos play). Limits: about 30 posts per page, each extra page takes 20-30 s of scrolling; \"following\" is the second tab (X remembers the last tab used); the order is X's, not necessarily chronological.",
+	"description": "Reads the owner's home timeline on x.com (needs the owner logged in) by intercepting the HomeTimeline / HomeLatestTimeline GraphQL responses: no DOM parsing, read only (no likes, posts or follows). Full text even for long posts, t.co links expanded, media links removed, HTML entities decoded. For reposts, author and metrics are the original post's and repostedBy says who reposted it; a quoted post comes as `quoted` with the same shape. Media carry a poster image, whether they are videos and their page on X (where videos play). Limits: about 30 posts per page, each extra page takes 20-30 s of scrolling; \"following\" is the second tab (X remembers the last tab used); the order is X's, not necessarily chronological. On X's 2026 web app posts are read from the page as it scrolls: same shape, quotes count and lang null.",
 	"category": "social",
 	"tags": [
 		"x",

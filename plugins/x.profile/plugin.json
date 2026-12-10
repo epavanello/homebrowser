@@ -1,10 +1,10 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "x.profile",
-	"version": 1,
+	"version": 2,
 	"draft": true,
 	"title": "An X profile: bio, counts and latest posts (posts, replies or media tab)",
-	"description": "Reads one X profile (needs the owner logged in to x.com) from X's own GraphQL responses: read only, no follows or likes. Returns the profile (name, bio with links expanded, location, website, join date, verification, followers/following/post counts, whether the owner follows it and it follows the owner) and its latest posts from the chosen tab, newest first, with the pinned post marked. Reposts carry the original author with repost: true. Protected accounts return the profile only, unless the owner follows them. About 20 posts per page; each extra page takes a few seconds of scrolling.",
+	"description": "Reads one X profile (needs the owner logged in to x.com) from X's own GraphQL responses: read only, no follows or likes. Returns the profile (name, bio with links expanded, location, website, join date, verification, followers/following/post counts, whether the owner follows it and it follows the owner) and its latest posts from the chosen tab, newest first, with the pinned post marked. Reposts carry the original author with repost: true. Protected accounts return the profile only, unless the owner follows them. About 20 posts per page; each extra page takes a few seconds of scrolling. On X's 2026 web app the profile and posts are read from the page: counts are X's rounded ones (2.7M), id and verifiedType null.",
 	"category": "social",
 	"tags": ["x", "twitter", "profile", "posts"],
 	"author": {

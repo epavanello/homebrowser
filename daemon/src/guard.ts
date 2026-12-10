@@ -5,7 +5,8 @@
  *
  * - `block`: typing secrets (passwords, card data, one-time codes). The profile stores no
  *   passwords and the agent never sees them: the human types them in the live view (handoff).
- * - `confirm`: actions that commit something (pay, buy, book, send, delete…), anything inside a
+ * - `confirm`: actions that commit something (pay, buy, book, delete, publish or send a post,
+ *   reply, comment or message), anything inside a
  *   payment provider's page or frame, and submitting a form that holds payment fields.
  * - `allow`: everything else (reading, searching, filling ordinary fields, navigating).
  *
@@ -131,9 +132,48 @@ export const hostMatches = (host: string, list: string[]) => {
 	});
 };
 
+/**
+ * Whole labels of buttons that publish or send something in the owner's name: a post, a reply,
+ * a comment, a message. Matched on the entire label only, so openers such as "3 replies. Reply",
+ * "Create post" or "Comments" stay free while the composer's own button asks.
+ */
+const PUBLISH_LABELS = new Set([
+	'post',
+	'post all',
+	'post now',
+	'publish',
+	'publish now',
+	'pubblica',
+	'pubblica ora',
+	'publicar',
+	'publier',
+	'veroffentlichen',
+	'tweet',
+	'reply',
+	'reply all',
+	'rispondi',
+	'responder',
+	'repondre',
+	'antworten',
+	'comment',
+	'commenta',
+	'send',
+	'send now',
+	'invia',
+	'enviar',
+	'envoyer',
+	'senden',
+	'schedule',
+	'schedule all',
+	'programma',
+	'submit',
+	'upload'
+]);
+
 export function isCommitLabel(label: string, extraWords: string[] = []): boolean {
 	const text = normalize(label);
 	if (!text) return false;
+	if (PUBLISH_LABELS.has(text)) return true;
 	if (COMMIT_PATTERNS.some((pattern) => pattern.test(text))) return true;
 	if (AMOUNT.test(text) && text.length < 60) return true;
 	return extraWords.some((word) => new RegExp(`\\b${escape(normalize(word))}\\b`).test(text));

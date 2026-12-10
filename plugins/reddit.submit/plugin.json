@@ -1,7 +1,7 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "reddit.submit",
-	"version": 2,
+	"version": 3,
 	"title": "Create a Reddit post: text, link, image, gallery or video, honouring the subreddit's rules",
 	"description": "ACTS: posts in a subreddit, or on the owner's own profile (u/name), with the owner's Reddit account (needs the owner logged in). Text and link posts go through old.reddit.com's form (body in Markdown); image, gallery (2-20 images) and video posts through the new composer, from public https URLs the browser downloads (a local file: file_stage first). Checked before anything is typed, with a message naming the problem and what is allowed: title 1-300, body up to 40,000, a link needs url and no body, one video or up to 20 images and no mixing; then the subreddit's own rules: post types it accepts, its flairs (an unknown flair is refused with the list, a required one must be given), NSFW and spoiler tags it offers; Reddit's own error (rate limit, banned domain…) is returned when it still refuses. Call reddit.subreddit-rules first to learn flairs (by id or text), guidelines and rules such as title prefixes. kind is inferred (url → link, media → image or video, else text). On old reddit NSFW/spoiler are marked right after posting. dryRun: true fills everything and stops before the final button. Returns the post's link and id.",
 	"category": "social",

@@ -41,7 +41,14 @@ describe('commit labels', () => {
 		'Book now',
 		'Jetzt kaufen',
 		'48,90 €',
-		'Elimina account'
+		'Elimina account',
+		'Post',
+		'Post all',
+		'Reply',
+		'Pubblica',
+		'Comment',
+		'Send',
+		'Schedule'
 	]) {
 		test(`"${label}" needs approval`, () => assert.equal(isCommitLabel(label), true));
 	}
@@ -53,7 +60,13 @@ describe('commit labels', () => {
 		'Show more results',
 		'Sign in',
 		'Round trip',
-		'Payment methods we accept'
+		'Payment methods we accept',
+		'0 Replies. Reply',
+		'Create post',
+		'Add another post',
+		'12 comments',
+		'Schedule post',
+		'Posts'
 	]) {
 		test(`"${label}" runs`, () => assert.equal(isCommitLabel(label), false));
 	}

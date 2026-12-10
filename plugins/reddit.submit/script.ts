@@ -105,7 +105,10 @@ export default async function run(page: Page, input: Input) {
 		null;
 	const listOf = (options: { id: string; text: string }[]) =>
 		options.map((f) => `"${f.text}" (${f.id})`).join(', ');
-	const postIdOf = (url: string) => url.match(/\/comments\/([a-z0-9]+)/i)?.[1] ?? null;
+	const postIdOf = (url: string) =>
+		url.match(/\/comments\/([a-z0-9]+)/i)?.[1] ??
+		url.match(/[?&]created=t3_([a-z0-9]+)/i)?.[1] ??
+		null;
 
 	// ── Text and link posts: old.reddit.com ────────────────────────────────────────────
 	if (kind === 'text' || kind === 'link') {
@@ -365,8 +368,9 @@ export default async function run(page: Page, input: Input) {
 				: main.locator('input[type="file"][accept*="image"]').first();
 	await input_.setInputFiles(media);
 	const post = main.getByRole('button', { name: 'Post', exact: true });
+	// A run has 120 s in all: uploads get most of it, the post's own page the rest
 	let ready = false;
-	for (let i = 0; i < 240 && !ready; i++) {
+	for (let i = 0; i < 75 && !ready; i++) {
 		ready = await post.isEnabled();
 		if (!ready) await page.waitForTimeout(1000);
 	}
@@ -390,16 +394,28 @@ export default async function run(page: Page, input: Input) {
 	}
 	await post.click();
 	let url = '';
-	for (let i = 0; i < 90; i++) {
+	for (let i = 0; i < 20; i++) {
 		await page.waitForTimeout(1000);
 		if (postIdOf(page.url())) {
 			url = page.url();
 			break;
 		}
 	}
-	if (!url)
+	if (!url) {
+		// Reddit sometimes stays on the composer (or a "removed by filters" notice) after creating
+		// the post: find it among the owner's own submissions, by its title
+		await page.goto(`${NEW}/user/me/submitted/`);
+		const mine = page.locator('a[href*="/comments/"]').filter({ hasText: title }).first();
+		try {
+			await mine.waitFor({ timeout: 15000 });
+			url = (await mine.getAttribute('href')) ?? '';
+		} catch {}
+		if (url)
+			notes.push('Reddit did not open the post itself; it was found among your submissions.');
+	}
+	if (!postIdOf(url))
 		throw new Error(
-			`Reddit did not open the new post in time (a video may still be processing): check r/${sub} before retrying.`
+			`Post was clicked but Reddit showed no new post (a video may still be processing): check r/${sub} and your submissions before retrying.`
 		);
 	const id = postIdOf(url)!;
 	return {

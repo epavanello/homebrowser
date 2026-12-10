@@ -57,19 +57,21 @@ Details: [architecture](docs/architecture.md), [security](docs/security.md),
 
 1. **Deploy the relay** with `compose.relay.yml` ([docs/deploy.md](docs/deploy.md)).
 2. Open `https://<relay>/setup`, paste the owner key (`SETUP_TOKEN`) and add a **passkey**.
-3. **Machines → Add machine**, and copy the `.env` lines it shows (once).
-4. On each machine (needs Node 24+, pnpm and Chrome; Xvfb on Linux, or Docker instead):
+3. **Machines → Add machine**. The page shows the machine's token (once) and the commands to
+   copy, with the token filled in, for both ways of running the daemon.
+4. On the machine, pick one:
+   - **Docker** (Linux): only Docker needed. One `docker run` of the published image
+     `ghcr.io/epavanello/homebrowser-daemon` (amd64 and arm64); nothing to clone or build.
+   - **Native** (Linux, macOS; lighter): needs Node 24+, pnpm and Chrome, plus Xvfb on Linux.
 
-   ```bash
-   git clone https://github.com/epavanello/homebrowser && cd homebrowser && pnpm install
-   cp daemon/.env.example daemon/.env   # paste the lines from step 3
-   pnpm daemon:install                  # systemd/launchd service, or Docker with DAEMON_MODE=docker
-   ```
+     ```bash
+     git clone https://github.com/epavanello/homebrowser && cd homebrowser && pnpm install
+     cp daemon/.env.example daemon/.env   # paste the lines from step 3
+     pnpm daemon:install                  # systemd/launchd service
+     ```
 
-   `pnpm daemon:login` opens the daemon's Chrome in a window so you can sign in to your sites.
-   To update: `git pull && pnpm install && pnpm daemon:install`. Docker without the repository:
-   the published image `ghcr.io/epavanello/homebrowser-daemon`; the relay's token page gives the
-   command.
+     `pnpm daemon:login` opens the daemon's Chrome in a window so you can sign in to your
+     sites. To update: `git pull && pnpm install && pnpm daemon:install`.
 
 5. **Connect your agent**: in Claude, Settings → Connectors → Add custom connector →
    `https://<relay>/mcp`; in Claude Code:

@@ -59,12 +59,14 @@ set `X-Real-IP`.
 
 ## 2. Machines and daemons
 
-In the relay: **Machines → Add machine** and give it a name. The page shows the lines for the
-daemon's `.env`, with the token (`hb_…`) **shown once**. From the machine's page you can
-regenerate the token (a daemon with the old token is disconnected), rename the machine or delete
-it.
+In the relay: **Machines → Add machine** and give it a name. The page shows the token (`hb_…`)
+**once**, and the complete commands for a new machine with the token filled in: **Docker** (a
+`docker run` of the published image, see [Docker](#docker)) and **native** (clone, install,
+`daemon/.env`, `pnpm daemon:install`). The same page appears when you regenerate the token from
+the machine's page (a daemon with the old token is disconnected), where you can also rename the
+machine or delete it.
 
-The daemon's configuration is always `daemon/.env`, copied from `daemon/.env.example`:
+From a checkout, the daemon's configuration is `daemon/.env`, copied from `daemon/.env.example`:
 `RELAY_URL`, `DAEMON_TOKEN` and `DAEMON_MODE`, which is `native` (default, lighter and faster) or
 `docker` (more isolated). `pnpm daemon:install`, `daemon:status`, `daemon:logs` and
 `daemon:uninstall` work in both modes.

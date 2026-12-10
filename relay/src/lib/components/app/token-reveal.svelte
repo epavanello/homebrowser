@@ -60,14 +60,6 @@
 		<pre class="min-w-0 flex-1 overflow-x-auto mono whitespace-pre">{env}</pre>
 		<CopyButton value={env} label="Copy .env lines" />
 	</div>
-	<Disclosure title="New machine: native" description="Linux or macOS, lighter (recommended)">
-		<p class="text-muted-foreground">
-			Needs Node 24+, pnpm, git and Google Chrome or Chromium; on Linux also Xvfb (<code
-				class="mono">sudo apt install xvfb</code
-			>). In a terminal on the machine:
-		</p>
-		<CodeBlock code={native} size="auto" label="Native setup" />
-	</Disclosure>
 	<Disclosure title="New machine: Docker" description="Linux, nothing to install but Docker">
 		<p class="text-muted-foreground">
 			Runs the published image (~1.2 GB download). In a terminal on the machine:
@@ -75,6 +67,17 @@
 		<CodeBlock code={docker} size="auto" label="Docker setup" />
 		<p class="text-muted-foreground">To update it later (your logins stay in the volume):</p>
 		<CodeBlock code={update} size="auto" label="Docker update" />
+	</Disclosure>
+	<Disclosure
+		title="New machine: native"
+		description="Linux or macOS, lighter, needs Node and Chrome"
+	>
+		<p class="text-muted-foreground">
+			Needs Node 24+, pnpm, git and Google Chrome or Chromium; on Linux also Xvfb (<code
+				class="mono">sudo apt install xvfb</code
+			>). In a terminal on the machine:
+		</p>
+		<CodeBlock code={native} size="auto" label="Native setup" />
 	</Disclosure>
 	<p class="text-muted-foreground">
 		The machine shows as online here within a few seconds. Details:

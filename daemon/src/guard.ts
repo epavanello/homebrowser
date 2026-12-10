@@ -269,7 +269,11 @@ export function assessElementAction(
 		case 'click': {
 			if (!element) return ALLOW;
 			if (isCommitLabel(label, config.extraConfirmWords)) {
-				reasons.push(`"${truncate(label)}" looks like it commits a payment, order or booking.`);
+				reasons.push(
+					PUBLISH_LABELS.has(normalize(label))
+						? `"${truncate(label)}" publishes or sends something in the owner's name.`
+						: `"${truncate(label)}" looks like it commits a payment, order or booking.`
+				);
 			}
 			if (element.isSubmit && element.form && element.form.paymentFields > 0) {
 				reasons.push('It submits a form with payment fields.');

@@ -180,3 +180,32 @@ Automated test against a test relay, from a machine with Chrome (it starts its o
 ```bash
 RELAY=http://localhost:5173 SETUP_TOKEN=<owner key> node daemon/scripts/smoke.ts
 ```
+
+It signs in as the owner, creates two machines ("Home" and "Office"), starts a native daemon for
+"Home", and authorizes like an MCP client (dynamic client registration + PKCE). It then calls
+every tool, switches machines, and checks the guard, approvals from the website and from the
+chat, a handoff with real input through the live view, and that a password typed by the owner
+never reaches the agent. Set `HOST_DIR` to a build of `relay/scripts/app-host` to also test the
+chat panel (MCP App).
+
+## 5. Local development
+
+Plugins in development need the script runner (Deno 2) from Toolkien's `runner/` folder:
+
+```bash
+cd ../toolkien/runner && deno task cache
+RUNNER_SHARED_SECRET=<32+ chars> RUNNER_HOST=127.0.0.1 deno task start   # port 8787
+```
+
+then `RUNNER_URL=http://127.0.0.1:8787` and the same `RUNNER_SHARED_SECRET` in `relay/.env`. With
+a runner, the smoke test also writes, saves and runs a plugin, and checks that a script clicking
+"Pay" pauses for the owner and resumes after the approval.
+
+Page view audit, for work on `daemon/src/view.ts`: opens pages in a local Chromium, takes the
+agent's page view and writes an HTML report (screenshot with each ref labelled, the view beside
+it, clickable elements without a ref, hidden refs, repeats, sizes) to a temporary directory or
+`--out`, never into the repository:
+
+```bash
+node daemon/scripts/view-audit.ts [--out DIR] [--browser PATH] [--headed] URL… | urls.json
+```

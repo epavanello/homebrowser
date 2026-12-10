@@ -108,7 +108,8 @@ pnpm daemon:logs                     # "[link] connected to wss://…/daemon"
 Stronger isolation and managed Chrome policies, at the cost of a ~1.2 GB image. The image is
 published for linux/amd64 and linux/arm64 as `ghcr.io/epavanello/homebrowser-daemon:latest`
 (and `:sha-<commit>`), built from `main` on every push by `.github/workflows/daemon-image.yml`,
-so its code version matches the relay deployed from the same commit.
+so its code version matches the relay deployed from the same commit. It is public: machines pull
+it without signing in.
 
 **Without the repository** (what the relay's token page shows for a new machine): only Docker.
 
@@ -134,10 +135,6 @@ which also updates the image each time. `DAEMON_BUILD=true` in `daemon/.env` bui
 instead (`up -d --build`, slow on small machines); `DAEMON_IMAGE` picks another image or tag. The
 profile lives in the `browser-data` volume. Remove a native service first (`pnpm daemon:uninstall`
 with `DAEMON_MODE=native`): the installer refuses to run both.
-
-The first time the workflow publishes, the package is private: make it public once on GitHub
-(the package's _Package settings_ → _Change visibility_), so machines can pull it without
-signing in to ghcr.io.
 
 ### `.env` options (both modes)
 

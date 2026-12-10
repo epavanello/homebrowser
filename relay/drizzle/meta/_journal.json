@@ -29,6 +29,13 @@
       "when": 1795024992513,
       "tag": "0003_plugin_community",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796901864183,
+      "tag": "0004_accounts",
+      "breakpoints": true
     }
   ]
 }

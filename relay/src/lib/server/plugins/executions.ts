@@ -29,6 +29,12 @@ const ACTING = new Set([
 /** Paused executions wait at most this long for an answer (beyond the approval's own TTL) */
 const PAUSED_TTL_MS = 60 * 60_000;
 
+/**
+ * Scripts one account may run at the same time: the runner's slots (`RUNNER_MAX_CONCURRENT`)
+ * are shared by everyone on the relay, so one person's agent cannot take them all.
+ */
+export const MAX_RUNS_PER_USER = 2;
+
 export type ApprovalState = {
 	status: 'pending' | 'approved' | 'rejected' | 'expired' | 'done' | 'failed';
 	summary: string;
@@ -99,6 +105,7 @@ export type StartInput = Omit<
 
 export function createEngine(deps: EngineDeps) {
 	const executions = new Map<string, Execution>();
+	const runningPerUser = new Map<string, number>();
 
 	const sweep = () => {
 		for (const execution of executions.values()) {
@@ -194,6 +201,14 @@ export function createEngine(deps: EngineDeps) {
 				message: 'Plugins are not set up on this relay (no script runner: RUNNER_URL).'
 			};
 		}
+		const active = runningPerUser.get(execution.userId) ?? 0;
+		if (active >= MAX_RUNS_PER_USER) {
+			return {
+				status: 'unavailable',
+				message: `${MAX_RUNS_PER_USER} scripts are already running for this account. Wait for one to finish, then try again.`
+			};
+		}
+		runningPerUser.set(execution.userId, active + 1);
 		execution.running = true;
 		let result: RunnerResult;
 		try {
@@ -208,6 +223,9 @@ export function createEngine(deps: EngineDeps) {
 			);
 		} finally {
 			execution.running = false;
+			const left = (runningPerUser.get(execution.userId) ?? 1) - 1;
+			if (left > 0) runningPerUser.set(execution.userId, left);
+			else runningPerUser.delete(execution.userId);
 		}
 		const logs = fixLines(result.logs ?? '');
 

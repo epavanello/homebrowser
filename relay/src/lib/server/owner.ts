@@ -1,6 +1,7 @@
 /**
- * The single owner account. `/setup` creates it with the owner key (`SETUP_TOKEN`), which also
- * works later as a recovery sign-in when no passkey is at hand. The key is compared in constant
+ * The owner (admin) account. `/setup` creates it with the owner key (`SETUP_TOKEN`), which also
+ * works later as the admin's recovery sign-in when no passkey is at hand. Other people join
+ * only through the admin's invitations (`#lib/server/invites.ts`). The key is compared in constant
  * time; wrong keys are rate-limited per IP (5 per 15 minutes).
  *
  * Sign-in reuses Better Auth's email-OTP plugin entirely server side: a one-time code is created
@@ -8,6 +9,7 @@
  * user creation follow Better Auth's normal path.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { OWNER_EMAIL, SETUP_TOKEN } from '$app/env/private';
 import { error } from '@sveltejs/kit';
 import { auth } from '#lib/server/auth.ts';
@@ -59,7 +61,11 @@ export async function signInWithOwnerKey(input: {
 		body: { email: OWNER_EMAIL, type: 'sign-in' }
 	});
 	await auth.api.signInEmailOTP({ body: { email: OWNER_EMAIL, otp }, headers: input.headers });
-	const [owner] = await db.select({ id: user.id }).from(user).limit(1);
+	const [owner] = await db
+		.select({ id: user.id })
+		.from(user)
+		.where(eq(user.email, OWNER_EMAIL))
+		.limit(1);
 	await record({
 		kind: 'auth',
 		action: 'owner_key',

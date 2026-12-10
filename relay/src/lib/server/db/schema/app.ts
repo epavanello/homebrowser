@@ -234,3 +234,29 @@ export const pluginVersion = sqliteTable(
 	},
 	(table) => [primaryKey({ columns: [table.pluginId, table.version] })]
 );
+
+/**
+ * A link the admin hands someone: redeemed once, before it expires. Without `userId` it creates
+ * a new account (an invitation); with it, it signs that existing account in (a sign-in link for
+ * a member who lost their passkey). Only the token's hash is stored: the link is shown once.
+ */
+export const invite = sqliteTable(
+	'invite',
+	{
+		id: id(),
+		tokenHash: text('token_hash').notNull(),
+		/** Who the link is for, as the admin wrote it (a new account starts with this name) */
+		name: text('name').notNull().default(''),
+		/** The account a sign-in link opens; null for an invitation */
+		userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		createdAt: createdAt(),
+		expiresAt: timestamp('expires_at').notNull(),
+		usedAt: timestamp('used_at'),
+		/** The account it created or signed in */
+		usedBy: text('used_by').references(() => user.id, { onDelete: 'set null' })
+	},
+	(table) => [uniqueIndex('invite_token_idx').on(table.tokenHash)]
+);

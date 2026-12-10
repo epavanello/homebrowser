@@ -40,6 +40,8 @@
 		status?: string;
 		/** One button at the end of the row */
 		action?: { label: string; run: () => unknown };
+		/** A second button before it (e.g. a sign-in link next to Remove) */
+		secondary?: { label: string; run: () => unknown };
 	};
 </script>
 
@@ -82,6 +84,11 @@
 		{/if}
 	</div>
 	{#if item.status}<StatusBadge status={item.status} />{/if}
+	{#if item.secondary}
+		<Button variant="ghost" size="sm" onclick={() => item.secondary!.run()}
+			>{item.secondary.label}</Button
+		>
+	{/if}
 	{#if item.action}
 		<Button variant="ghost" size="sm" onclick={() => item.action!.run()}>{item.action.label}</Button
 		>

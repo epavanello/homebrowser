@@ -185,16 +185,34 @@ right thing for either. Both modes read the same `.env`.
   `docker compose` and a `.env` file.
 - The daemon: `pnpm daemon:install` (native) or `compose.daemon.yml` (Docker: no port, a volume
   for the profile, `shm_size: 1gb`).
-- Database: SQLite (libSQL) on a volume rather than a hosted database: one user, no external
-  service. Migrations run at startup. A remote `DATABASE_URL=libsql://…` still works.
+- Database: SQLite (libSQL) on a volume rather than a hosted database: one owner and a few
+  invited people, no external service. Migrations run at startup. A remote `DATABASE_URL=libsql://…` still works.
 
-## 9. Identity: a single owner
+## 9. Identity: an owner, and people they invite
 
 - Better Auth with its `mcp()` plugin as the OAuth 2.1 server for connectors: dynamic client
   registration, PKCE S256, tokens bound to the `/mcp` resource, rotating refresh tokens with reuse
   detection.
-- **One account only**, created at `/setup` with the owner key (`SETUP_TOKEN`), then passkeys.
-  The owner key remains as a recovery method. No email setup.
+- **The owner** is the first account, created at `/setup` with the owner key (`SETUP_TOKEN`),
+  then passkeys. It is the admin (`user.role`); the owner key remains its recovery method. No
+  email setup. A relay nobody else joins works exactly as a single-user one.
+- **Invited people** (members): nobody signs up on their own. Under _Users_ the admin creates an
+  invitation, a single-use link valid 7 days (only its hash is stored, it is shown once). Opening
+  it creates a member account and asks for a passkey. A member who lost their passkey gets a
+  sign-in link (single use, 24 hours) from the admin. Both are redeemed server side with the
+  email-OTP plugin, like the owner key; a member's address is made up and never shown. Better
+  Auth's user-creation hook refuses any account that is neither the first one nor an invitation
+  being redeemed (`#lib/server/signups.ts`).
+- **Isolation**: everything is per account. Machines, plugins, activity, connected clients and
+  staged files carry the user id; approvals and handoffs go through the machine, and every query
+  checks the owner. The admin sees members' names and machine counts, never their machines,
+  pages or activity. Removing a member deletes their data (database cascade) and disconnects
+  their daemons; their sessions and MCP clients stop at the next request.
+- **Fair use**: one account runs at most 2 plugin scripts at a time (the runner's slots are
+  shared) and 240 MCP requests a minute, on top of the per-IP limit.
+- **Trust**: the relay sees what passes through it (page views, screenshots, the live view) for
+  every account. Invite people who trust whoever runs the relay; secrets typed by anyone are
+  still redacted in their daemon before reaching it.
 - Connected MCP clients are listed in _Settings_ and can be disconnected there. Disconnection
   takes effect immediately: the grant is checked on every request, not when the token expires.
 

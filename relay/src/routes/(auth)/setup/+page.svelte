@@ -8,7 +8,8 @@
 </script>
 
 <AuthHeading title="Set up your relay">
-	Create the owner account with the owner key, then add a passkey for everyday sign-in.
+	Create the owner account with the owner key, then add a passkey for everyday sign-in. You can
+	invite others later.
 </AuthHeading>
 {#if data.ownerKeyConfigured}
 	<RemoteForm form={ownerKeySignIn} submitLabel="Create the owner account" submit="block">

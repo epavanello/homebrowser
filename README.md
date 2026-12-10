@@ -27,6 +27,8 @@ Self-hosted and open source (AGPL-3.0).
   relay; your agent writes new ones for you with the Playwright API.
 - **Several machines.** Home, office, a server: one account, a daemon on each, switch when you
   ask. Linux and macOS, native or in Docker.
+- **Share it with friends.** Your relay stays closed to sign-ups, but you can invite people by
+  link: each gets their own passkey, machines and plugins.
 - **Nothing exposed at home.** Each daemon dials out to your relay; no open port, no VPN.
 
 ## How it works

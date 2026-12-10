@@ -19,6 +19,7 @@
 	import { disconnect, getSettings, removePasskey } from '#lib/functions/settings.remote.ts';
 
 	const welcome = $derived(page.url.searchParams.has('welcome'));
+	const needsPasskey = $derived(page.url.searchParams.has('passkey'));
 
 	async function addPasskey() {
 		const result = await authClient.passkey.addPasskey({ name: navigator.platform || 'Passkey' });
@@ -37,15 +38,27 @@
 	{#snippet actions()}
 		<Button variant="outline" icon={LogOut} onclick={() => attempt(leave())}>Sign out</Button>
 	{/snippet}
-	{#if welcome}
-		<Callout
-			tone="success"
-			title="Your relay is ready"
-			description="Add a passkey now: it is how you sign in when a client connects and from your phone. The owner key stays as a recovery."
-		/>
-	{/if}
 	<Boundary>
 		{@const settings = await getSettings()}
+		{#if welcome && settings.admin}
+			<Callout
+				tone="success"
+				title="Your relay is ready"
+				description="Add a passkey now: it is how you sign in when a client connects and from your phone. The owner key stays as a recovery. To let friends use this relay, invite them under Users."
+			/>
+		{:else if welcome}
+			<Callout
+				tone="success"
+				title="Welcome"
+				description="Add a passkey now: it is how you sign in, here and when your AI client connects. Then add your first machine."
+			/>
+		{:else if needsPasskey}
+			<Callout
+				tone="warning"
+				title="Add a new passkey"
+				description="You signed in with a one-time link. Add a passkey now, or you will need another link next time."
+			/>
+		{/if}
 		<Section
 			title="Passkeys"
 			description="Sign in with Face ID, Touch ID, Windows Hello or a security key."
@@ -93,7 +106,10 @@
 		<Section title="This relay">
 			<KeyValueList
 				items={[
-					{ label: 'Owner', value: settings.email },
+					{
+						label: settings.admin ? 'Owner' : 'Account',
+						value: settings.admin ? settings.email : settings.name
+					},
 					{ label: 'MCP URL', value: settings.mcpUrl, type: 'mono', copy: true }
 				]}
 			/>

@@ -1,5 +1,5 @@
 /**
- * In-memory fixed-window rate limiter. One relay process serves one owner: no shared store is
+ * In-memory fixed-window rate limiter. One relay runs as one process: no shared store is
  * needed, and a restart forgetting the counters is harmless.
  */
 const windows = new Map<string, { start: number; count: number }>();

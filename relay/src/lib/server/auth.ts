@@ -11,6 +11,7 @@ import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { brand } from '#lib/brand.ts';
 import { db } from '#lib/server/db/index.ts';
 import { user as userTable } from '#lib/server/db/schema/index.ts';
+import { signupRole } from '#lib/server/signups.ts';
 
 if (!building && !dev && !BETTER_AUTH_SECRET) throw new Error('BETTER_AUTH_SECRET is not set');
 
@@ -18,10 +19,12 @@ if (!building && !dev && !BETTER_AUTH_SECRET) throw new Error('BETTER_AUTH_SECRE
 export const MCP_RESOURCE = `${ORIGIN}/mcp`;
 
 /**
- * The relay has exactly one account, the owner's. It is created by `/setup` with the owner key
- * (`SETUP_TOKEN`); afterwards sign-in is a passkey, or the owner key again as recovery. Both go
- * through the email-OTP plugin server side (`#lib/server/owner.ts`): no email is ever sent and
- * its HTTP endpoints are disabled.
+ * Accounts: the first one, created by `/setup` with the owner key (`SETUP_TOKEN`), is the admin;
+ * it can invite others with single-use links (`#lib/server/invites.ts`). Nobody signs up on their
+ * own. Sign-in is a passkey; the owner key signs the admin in as recovery, and an admin's link
+ * signs a member in. Keys and links go through the email-OTP plugin server side
+ * (`#lib/server/owner.ts`, `#lib/server/invites.ts`): no email is ever sent and its HTTP
+ * endpoints are disabled.
  */
 const SERVER_ONLY_PATHS = [
 	'/sign-in/email-otp',
@@ -49,17 +52,26 @@ export const auth = betterAuth({
 	database: drizzleAdapter(db, { provider: 'sqlite' }),
 	emailAndPassword: { enabled: false },
 	session: { expiresIn: 30 * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
+	user: {
+		additionalFields: {
+			/** `admin` (the account made at setup: invites and removes people) or `member` */
+			role: { type: 'string', required: false, defaultValue: 'member', input: false }
+		}
+	},
 	databaseHooks: {
 		user: {
 			create: {
-				// One owner, with the configured address: nobody else can ever sign up
+				// The first account (the owner address) or an invitation being redeemed, nothing else
 				before: async (user) => {
-					if (user.email.toLowerCase() !== OWNER_EMAIL) {
-						throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' });
-					}
 					const [existing] = await db.select({ id: userTable.id }).from(userTable).limit(1);
-					if (existing) throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' });
-					return { data: { ...user, name: user.name?.trim() || 'Owner' } };
+					const role = signupRole({
+						email: user.email,
+						ownerEmail: OWNER_EMAIL,
+						firstAccount: !existing
+					});
+					if (!role) throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' });
+					const name = user.name?.trim() || (role === 'admin' ? 'Owner' : 'Member');
+					return { data: { ...user, name, role } };
 				}
 			}
 		}

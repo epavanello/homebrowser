@@ -1,6 +1,11 @@
 import type { ScriptOp, ScriptOpResult } from 'protocol';
 import { describe, expect, test } from 'vitest';
-import { createEngine, type ApprovalState, type EngineDeps } from './executions.ts';
+import {
+	createEngine,
+	MAX_RUNS_PER_USER,
+	type ApprovalState,
+	type EngineDeps
+} from './executions.ts';
 import type { CallResponse, Runner, RunnerResult } from './runner.ts';
 
 /**
@@ -66,6 +71,7 @@ function setup(ops: ScriptOp[], answer: (op: ScriptOp) => ScriptOpResult) {
 		});
 	return {
 		engine,
+		deps,
 		script,
 		daemonCalls,
 		ended,
@@ -160,5 +166,34 @@ describe('script executions', () => {
 		expect((await t.engine.resume('someone-else', paused.executionId, 10)).status).toBe(
 			'unavailable'
 		);
+	});
+
+	test('one account runs a limited number of scripts at a time; others are not affected', async () => {
+		const t = setup([goto], () => done());
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		const blocking: Runner = {
+			async run() {
+				await gate;
+				return { status: 'completed', result: null, logs: '', truncated: false };
+			}
+		};
+		const engine = createEngine({ ...t.deps, runner: () => blocking });
+		const input = (userId: string) => ({
+			userId,
+			machineId: 'm1',
+			machineName: 'home',
+			clientName: null,
+			label: 'a script',
+			plugin: null,
+			code: '',
+			hosts: ['shop.example']
+		});
+		const running = Array.from({ length: MAX_RUNS_PER_USER }, () => engine.start(input('u1')));
+		expect((await engine.start(input('u1'))).status).toBe('unavailable');
+		const other = engine.start(input('u2'));
+		release();
+		for (const run of [...running, other]) expect((await run).status).toBe('completed');
+		expect((await engine.start(input('u1'))).status).toBe('completed');
 	});
 });

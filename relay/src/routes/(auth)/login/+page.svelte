@@ -19,9 +19,11 @@
 	}
 </script>
 
-<AuthHeading title="Sign in">Your relay, your machines: only you can sign in.</AuthHeading>
+<AuthHeading title="Sign in"
+	>With the passkey you added to this relay. Lost it? Ask the admin for a sign-in link.</AuthHeading
+>
 <Button icon={KeyRound} onclick={signInWithPasskey}>Sign in with a passkey</Button>
-<Disclosure title="No passkey here? Use the owner key">
+<Disclosure title="Admin without a passkey here? Use the owner key">
 	<RemoteForm form={ownerKeySignIn} submitLabel="Sign in with the owner key" submit="block">
 		<input {...ownerKeySignIn.fields.redirectTo.as('hidden', data.redirectTo)} />
 		<FormField

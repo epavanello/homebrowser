@@ -31,13 +31,17 @@ export default async function run(page: Page, input: Input) {
 	const notes: string[] = [];
 
 	// ── Validation (nothing touched yet) ───────────────────────────────────────────────
-	const sub = String(input.subreddit ?? '')
+	const where = String(input.subreddit ?? '')
 		.trim()
 		.replace(/^https?:\/\/[^/]*reddit\.com/i, '')
-		.replace(/^\/?r\//i, '')
-		.split(/[/?#]/)[0]!;
-	if (!/^[A-Za-z0-9][A-Za-z0-9_]{1,20}$/.test(sub))
-		problems.push(`subreddit: "${input.subreddit}" is not a subreddit name (r/name or name).`);
+		.replace(/^\//, '');
+	// The owner's own profile (u/name) is a subreddit named u_name; its new composer lives under /user/
+	const profile = where.match(/^(?:u|user)\/([A-Za-z0-9_-]{3,20})(?:[/?#]|$)/i)?.[1] ?? null;
+	const sub = profile ? `u_${profile}` : where.replace(/^r\//i, '').split(/[/?#]/)[0]!;
+	if (!profile && !/^[A-Za-z0-9][A-Za-z0-9_]{1,20}$/.test(sub))
+		problems.push(
+			`subreddit: "${input.subreddit}" is not a subreddit name (r/name, name, or u/name for the owner's profile).`
+		);
 	const title = String(input.title ?? '')
 		.replace(/\s+/g, ' ')
 		.trim();
@@ -259,7 +263,7 @@ export default async function run(page: Page, input: Input) {
 			}
 		}
 	}
-	await page.goto(`${NEW}/r/${sub}/submit/`);
+	await page.goto(profile ? `${NEW}/user/${profile}/submit/` : `${NEW}/r/${sub}/submit/`);
 	await blocked();
 	const main = page.locator('main').first();
 	const titleBox = main.getByRole('textbox', { name: 'Title' });
@@ -270,12 +274,28 @@ export default async function run(page: Page, input: Input) {
 			`Nothing was posted. The Reddit composer for r/${sub} did not load (not logged in, banned, private or restricted?).`
 		);
 	}
-	const tool = main
-		.getByRole('toolbar')
-		.getByRole('button', { name: kind === 'video' ? 'Video' : 'Image', exact: true });
-	if (!(await tool.count()))
+	// What the subreddit accepts: the 2026 composer names it in its media button ("Add images",
+	// "Add video", "Add images or video"); the older one had a post-type toolbar
+	let images = false;
+	let video = false;
+	for (const [name, i, v] of [
+		['Add images or video', true, true],
+		['Add images', true, false],
+		['Add video', false, true]
+	] as const) {
+		if (await main.getByRole('button', { name, exact: true }).count()) {
+			images ||= i;
+			video ||= v;
+		}
+	}
+	if (!images && !video) {
+		const bar = main.getByRole('toolbar');
+		images = (await bar.getByRole('button', { name: 'Image', exact: true }).count()) > 0;
+		video = (await bar.getByRole('button', { name: 'Video', exact: true }).count()) > 0;
+	}
+	if (kind === 'video' ? !video : !images)
 		throw new Error(
-			`Nothing was posted. r/${sub} does not accept ${kind === 'video' ? 'video' : 'image'} posts.`
+			`Nothing was posted. r/${sub} does not accept ${kind === 'video' ? 'video' : 'image'} posts${images || video ? ` (it takes ${images ? 'images' : 'videos'})` : ''}.`
 		);
 
 	// Flair, NSFW and spoiler live in one dialog
@@ -336,9 +356,10 @@ export default async function run(page: Page, input: Input) {
 
 	await titleBox.fill(title);
 	if (body) await main.getByRole('textbox', { name: 'Post body text field' }).fill(body);
+	// The post's media field comes first in the page; later ones are for images in the body
 	const input_ =
 		kind === 'video'
-			? main.locator('input[type="file"][accept^="video"]').first()
+			? main.locator('input[type="file"][accept*="video"]').first()
 			: media.length > 1
 				? main.locator('input[type="file"][multiple][accept*="image"]').first()
 				: main.locator('input[type="file"][accept*="image"]').first();

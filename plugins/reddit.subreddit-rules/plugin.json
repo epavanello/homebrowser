@@ -1,8 +1,7 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "reddit.subreddit-rules",
-	"version": 1,
-	"draft": true,
+	"version": 2,
 	"title": "What a subreddit accepts: post types, flairs (with ids), guidelines and rules",
 	"description": "Reads a subreddit's posting requirements from its own pages, so an agent can prepare a valid post for reddit.submit (needs the owner logged in to Reddit; read only: it opens the submit pages but types and posts nothing). Returns which post types it accepts (text, link from the old submit form; image, video from the new composer's tools), its post flairs with their ids (pass one as flair to reddit.submit), whether a flair looks required (no \"No flair\" choice; null when unknown), the posting guidelines moderators show while you write (often title rules such as a required prefix), and its rules. Reddit's own limits come along (title 300, body 40,000, gallery 20 images). Title length rules and required words that a subreddit sets in its settings are not visible on the pages: read the guidelines and rules. About 10 seconds (three pages).",
 	"category": "social",

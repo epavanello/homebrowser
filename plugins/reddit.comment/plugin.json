@@ -1,8 +1,7 @@
 {
 	"$schema": "../plugin.schema.json",
 	"name": "reddit.comment",
-	"version": 1,
-	"draft": true,
+	"version": 2,
 	"title": "Comment on a Reddit post, or reply to a comment",
 	"description": "ACTS: posts a comment with the owner's Reddit account (needs the owner logged in), through old.reddit.com's comment forms; the text is Markdown. Give a post link (comments on the post) or a comment link (replies to that comment), or post/comment ids; share links (/s/...) are followed. Checked first: text 1-10,000 characters (Reddit's limit), a valid link, and that the thread takes comments (locked and archived threads are refused before typing). Reddit's own refusal (rate limit, restricted community) comes back as the error. dryRun: true types the comment and stops. Returns the new comment's link and id.",
 	"category": "social",

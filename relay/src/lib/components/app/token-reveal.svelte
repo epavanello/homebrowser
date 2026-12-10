@@ -14,25 +14,31 @@
 	let { name, token, relayUrl }: Props = $props();
 
 	const env = $derived(`RELAY_URL=${relayUrl}\nDAEMON_TOKEN=${token}`);
-	const envFile = (mode: 'native' | 'docker') =>
-		`cat > daemon/.env <<'EOF'\nDAEMON_MODE=${mode}\n${env}\nEOF`;
 	const clone = `git clone ${brand.repository} homebrowser && cd homebrowser`;
 	const native = $derived(
 		[
 			clone,
 			'pnpm install',
-			envFile('native'),
+			`cat > daemon/.env <<'EOF'\nDAEMON_MODE=native\n${env}\nEOF`,
 			'pnpm daemon:install   # starts the service (systemd on Linux, launchd on macOS)',
 			"pnpm daemon:login     # optional: sign in to your sites in the daemon's Chrome"
 		].join('\n')
 	);
+	/** The published image with the same limits as `compose.daemon.yml`; nothing to clone */
+	const run = [
+		'docker run -d --name homebrowser-daemon --restart unless-stopped --env-file daemon.env \\',
+		'  -v homebrowser-data:/data --shm-size 1g --memory 2g --pids-limit 1024 \\',
+		'  --cap-drop ALL --security-opt no-new-privileges \\',
+		`  ${brand.daemonImage}`
+	].join('\n');
 	const docker = $derived(
 		[
-			clone,
-			envFile('docker'),
-			'docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build'
+			'mkdir -p ~/homebrowser && cd ~/homebrowser',
+			`cat > daemon.env <<'EOF'\n${env}\nEOF`,
+			run
 		].join('\n')
 	);
+	const update = `cd ~/homebrowser && docker pull ${brand.daemonImage} && docker rm -f homebrowser-daemon\n${run}`;
 </script>
 
 <section
@@ -44,8 +50,9 @@
 		<div class="flex flex-col gap-0.5">
 			<p class="font-medium">Token for {name}: copy it now</p>
 			<p class="text-muted-foreground">
-				It is shown only once. If the daemon already runs on the machine, put these lines in its
-				<code>daemon/.env</code> and run <code class="mono">pnpm daemon:install</code> again.
+				It is shown only once. If the daemon already runs on the machine, replace these two lines in
+				its <code>.env</code> and restart it (<code class="mono">pnpm daemon:install</code>, or the
+				Docker update below).
 			</p>
 		</div>
 	</header>
@@ -61,12 +68,13 @@
 		</p>
 		<CodeBlock code={native} size="auto" label="Native setup" />
 	</Disclosure>
-	<Disclosure title="New machine: Docker" description="Linux, more isolated, ~1.2 GB image">
+	<Disclosure title="New machine: Docker" description="Linux, nothing to install but Docker">
 		<p class="text-muted-foreground">
-			Needs git and Docker with Compose. The first build takes a few minutes. In a terminal on the
-			machine:
+			Runs the published image (~1.2 GB download). In a terminal on the machine:
 		</p>
 		<CodeBlock code={docker} size="auto" label="Docker setup" />
+		<p class="text-muted-foreground">To update it later (your logins stay in the volume):</p>
+		<CodeBlock code={update} size="auto" label="Docker update" />
 	</Disclosure>
 	<p class="text-muted-foreground">
 		The machine shows as online here within a few seconds. Details:

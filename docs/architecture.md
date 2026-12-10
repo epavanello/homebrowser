@@ -177,14 +177,16 @@ right thing for either. Both modes read the same `.env`.
   (`~/.local/share/homebrowser/profile`), not as system policies, which would also affect your
   personal Chrome. For more isolation, use a dedicated user (see [deploy](deploy.md)) or Docker.
 - **Docker**: stronger isolation, an image with Chrome and fonts, managed Chrome policies.
+  Published from `main` (`ghcr.io/epavanello/homebrowser-daemon`, amd64 and arm64), so a machine
+  needs only Docker; a checkout can still build it (`DAEMON_BUILD=true`).
 
 ## 8. Deployment shape and storage
 
 - `compose.relay.yml` works on Coolify, using its magic variables (`SERVICE_URL_*` for the domain
   and HTTPS, `SERVICE_PASSWORD_*` and `SERVICE_BASE64_*` for generated secrets), and with plain
   `docker compose` and a `.env` file.
-- The daemon: `pnpm daemon:install` (native) or `compose.daemon.yml` (Docker: no port, a volume
-  for the profile, `shm_size: 1gb`).
+- The daemon: `pnpm daemon:install` (native), `compose.daemon.yml` or a plain `docker run` of the
+  published image (Docker: no port, a volume for the profile, `shm_size: 1gb`).
 - Database: SQLite (libSQL) on a volume rather than a hosted database: one owner and a few
   invited people, no external service. Migrations run at startup. A remote `DATABASE_URL=libsql://…` still works.
 

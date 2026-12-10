@@ -67,7 +67,9 @@ Details: [architecture](docs/architecture.md), [security](docs/security.md),
    ```
 
    `pnpm daemon:login` opens the daemon's Chrome in a window so you can sign in to your sites.
-   To update: `git pull && pnpm install && pnpm daemon:install`.
+   To update: `git pull && pnpm install && pnpm daemon:install`. Docker without the repository:
+   the published image `ghcr.io/epavanello/homebrowser-daemon`; the relay's token page gives the
+   command.
 
 5. **Connect your agent**: in Claude, Settings → Connectors → Add custom connector →
    `https://<relay>/mcp`; in Claude Code:

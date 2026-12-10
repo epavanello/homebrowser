@@ -2,7 +2,11 @@
 #
 #   cp daemon/.env.example daemon/.env   # RELAY_URL and the machine's DAEMON_TOKEN (relay → Machines)
 #   DAEMON_MODE=docker in daemon/.env, then: pnpm daemon:install
-#   (= docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build)
+#   (= docker compose -f compose.daemon.yml --env-file daemon/.env up -d --pull always)
+#
+# It runs the published image (built from main by .github/workflows/daemon-image.yml): nothing
+# is built here. DAEMON_BUILD=true in daemon/.env builds this checkout instead (`up -d --build`);
+# DAEMON_IMAGE picks another image or tag.
 #
 # Lighter alternative: the native daemon (DAEMON_MODE=native, the default). See docs/deploy.md.
 #
@@ -11,6 +15,7 @@
 
 services:
   daemon:
+    image: ${DAEMON_IMAGE:-ghcr.io/epavanello/homebrowser-daemon:latest}
     build:
       context: .
       dockerfile: daemon/Dockerfile
@@ -18,7 +23,6 @@ services:
       args:
         SOURCE_COMMIT: ${SOURCE_COMMIT:-}
         SOURCE_COMMIT_DATE: ${SOURCE_COMMIT_DATE:-}
-    pull_policy: build
     restart: unless-stopped
     environment:
       RELAY_URL: ${RELAY_URL:?set RELAY_URL to the relay's https URL}
@@ -37,12 +41,12 @@ services:
     # Chrome needs shared memory; 1 GB keeps heavy pages from crashing tabs
     shm_size: 1gb
     cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
+    security_opt: ["no-new-privileges:true"]
     mem_limit: ${DAEMON_MEMORY:-2g}
     pids_limit: 1024
     logging:
       driver: json-file
-      options: { max-size: '10m', max-file: '3' }
+      options: { max-size: "10m", max-file: "3" }
 
 volumes:
   browser-data:

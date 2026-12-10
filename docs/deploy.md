@@ -105,16 +105,39 @@ pnpm daemon:logs                     # "[link] connected to wss://…/daemon"
 
 ### Docker
 
-Set `DAEMON_MODE=docker` in `daemon/.env`, then:
+Stronger isolation and managed Chrome policies, at the cost of a ~1.2 GB image. The image is
+published for linux/amd64 and linux/arm64 as `ghcr.io/epavanello/homebrowser-daemon:latest`
+(and `:sha-<commit>`), built from `main` on every push by `.github/workflows/daemon-image.yml`,
+so its code version matches the relay deployed from the same commit.
+
+**Without the repository** (what the relay's token page shows for a new machine): only Docker.
 
 ```bash
-pnpm daemon:install   # runs: docker compose -f compose.daemon.yml --env-file daemon/.env up -d --build
+mkdir -p ~/homebrowser && cd ~/homebrowser
+printf 'RELAY_URL=https://<relay>\nDAEMON_TOKEN=hb_…\n' > daemon.env
+docker run -d --name homebrowser-daemon --restart unless-stopped --env-file daemon.env \
+  -v homebrowser-data:/data --shm-size 1g --memory 2g --pids-limit 1024 \
+  --cap-drop ALL --security-opt no-new-privileges \
+  ghcr.io/epavanello/homebrowser-daemon:latest
 ```
 
-Stronger isolation and managed Chrome policies, at the cost of a ~1.2 GB image and a slow build
-on small machines. To update: `git pull`, then `pnpm daemon:install` again (it rebuilds and
-recreates the container). The profile lives in the `browser-data` volume. Remove a native service first
-(`pnpm daemon:uninstall` with `DAEMON_MODE=native`): the installer refuses to run both.
+To update: `docker pull` the image, `docker rm -f homebrowser-daemon`, and the same
+`docker run` again. The profile stays in the `homebrowser-data` volume.
+
+**From a checkout**: set `DAEMON_MODE=docker` in `daemon/.env`, then
+
+```bash
+pnpm daemon:install   # runs: docker compose -f compose.daemon.yml --env-file daemon/.env up -d --pull always
+```
+
+which also updates the image each time. `DAEMON_BUILD=true` in `daemon/.env` builds the checkout
+instead (`up -d --build`, slow on small machines); `DAEMON_IMAGE` picks another image or tag. The
+profile lives in the `browser-data` volume. Remove a native service first (`pnpm daemon:uninstall`
+with `DAEMON_MODE=native`): the installer refuses to run both.
+
+The first time the workflow publishes, the package is private: make it public once on GitHub
+(the package's _Package settings_ → _Change visibility_), so machines can pull it without
+signing in to ghcr.io.
 
 ### `.env` options (both modes)
 
@@ -148,7 +171,8 @@ Machines:
 
 - **Native daemon**: `git` in its checkout at startup (`[daemon] code …` in `pnpm daemon:logs`).
 - **Docker daemon and relay**: baked in at build time from the build context's `.git` (a
-  `git clone`, as Coolify and `docker compose` use, has one); git is not in the final image.
+  `git clone`, as Coolify, the image workflow and `docker compose` use, has one); git is not in
+  the final image.
   Without `.git`, from the `SOURCE_COMMIT` / `SOURCE_COMMIT_DATE` build args (environment
   variables of `docker compose`), else `unknown`. On Coolify, if the relay shows `unknown`,
   enable _Include Source Commit in Build_ in the resource's advanced settings so that it passes

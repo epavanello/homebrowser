@@ -4,6 +4,8 @@
  * - `native` (default): no Docker. Linux: a systemd USER service; macOS: a LaunchAgent.
  *   Lighter and faster, less isolated.
  * - `docker`: `compose.daemon.yml` (Chrome in a container, managed policies). Heavier, isolated.
+ *   Runs the published image, pulled again on every install (= update); `DAEMON_BUILD=true`
+ *   builds this checkout instead.
  *
  *   pnpm daemon:install     # checks .env, browser and display, then installs and starts
  *   pnpm daemon:status
@@ -182,7 +184,8 @@ if (mode === 'docker') {
 				'A native service is installed: run `pnpm daemon:uninstall` with DAEMON_MODE=native first.'
 			);
 		}
-		process.exit(compose('up', '-d', '--build').status ?? 1);
+		const build = readEnv().DAEMON_BUILD === 'true';
+		process.exit(compose('up', '-d', ...(build ? ['--build'] : ['--pull', 'always'])).status ?? 1);
 	}
 	if (command === 'uninstall') process.exit(compose('down').status ?? 1);
 	if (command === 'status') process.exit(compose('ps').status ?? 1);

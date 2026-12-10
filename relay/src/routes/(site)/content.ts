@@ -120,9 +120,9 @@ export const security: Feature[] = [
 	},
 	{
 		icon: Fingerprint,
-		title: 'Only you sign in',
+		title: 'Only who you invite',
 		description:
-			'One owner per relay with passkeys. Clients connect through OAuth 2.1 with PKCE, and you can disconnect any of them at once.'
+			'You own the relay and sign in with a passkey. Nobody can sign up: share it with friends by invitation link, each with their own machines. Clients connect through OAuth 2.1 with PKCE.'
 	}
 ];
 

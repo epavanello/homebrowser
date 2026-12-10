@@ -50,11 +50,11 @@ export const variables = defineEnvVars({
 	},
 	SETUP_TOKEN: {
 		description:
-			'Owner key: creates the single owner account on first visit to `/setup`, and later signs in when no passkey is at hand (recovery). Keep it in a password manager (`openssl rand -base64 24`).',
+			'Owner key: creates the owner (admin) account on first visit to `/setup`, and later signs the admin in when no passkey is at hand (recovery). Keep it in a password manager (`openssl rand -base64 24`).',
 		schema: optional
 	},
 	OWNER_EMAIL: {
-		description: 'Email of the owner account (an identifier only: no email is ever sent).',
+		description: 'Email of the owner (admin) account (an identifier only: no email is ever sent).',
 		schema: (value) => value?.trim().toLowerCase() || 'owner@homebrowser.local'
 	},
 	APPROVALS_IN_CHAT: {

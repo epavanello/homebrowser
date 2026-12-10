@@ -167,6 +167,20 @@ Machines:
   disconnect them (effective immediately). To change machine from the chat, ask the agent to
   switch: it calls `machine_switch`, which you confirm like any other tool call.
 
+### Inviting people
+
+The relay is closed to sign-ups. As the owner (admin), open **Users → Invite**: you get a link
+that creates one account, valid for 7 days, shown once. Send it to them yourself (no email is
+sent). They choose a name, add a passkey, then add their own machines: the token page walks
+them through installing the daemon (native or Docker) from scratch. Each account sees only its
+own machines, plugins and activity. From _Users_ you can also give a member a one-time
+**sign-in link** (they lost their passkey) or **remove** them (their data is deleted and their
+daemons disconnected). Nothing changes until you invite someone: a relay with only its owner
+works as before.
+
+Whoever runs the relay can see what passes through it for every account (pages, screenshots,
+the live view): invite people who trust you. See [architecture §9](architecture.md#9-identity-an-owner-and-people-they-invite).
+
 ## 4. Verify
 
 - `https://<relay>/` shows the public landing page when signed out; signed in, it opens

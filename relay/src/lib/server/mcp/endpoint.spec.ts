@@ -41,6 +41,27 @@ describe('endpoint pipeline', () => {
 		expect(response.headers.get('WWW-Authenticate')).toContain('resource_metadata=');
 	});
 
+	test('each account has its own request budget', async () => {
+		const limited = (key: string) => ({
+			allowed: !key.startsWith('mcp:user:busy'),
+			retryAfterMs: 5000
+		});
+		const busy = createMcpEndpoint({
+			...base,
+			checkRateLimit: limited,
+			verify: (r, next) => next(r, { sub: 'busy', azp: 'client' })
+		});
+		const response = await busy(request(), { clientAddress: '1.2.3.4' });
+		expect(response.status).toBe(429);
+		expect(response.headers.get('Retry-After')).toBe('5');
+		const calm = createMcpEndpoint({
+			...base,
+			checkRateLimit: limited,
+			verify: (r, next) => next(r, claims)
+		});
+		expect(await (await calm(request(), { clientAddress: '1.2.3.4' })).text()).toBe('handled');
+	});
+
 	test('GET is not served (stateless server)', async () => {
 		const endpoint = createMcpEndpoint({ ...base, verify: (r, next) => next(r, claims) });
 		const response = await endpoint(new Request('https://browser.example.com/mcp'), {

@@ -1,12 +1,13 @@
 /**
- * The `/mcp` HTTP pipeline (one owner):
+ * The `/mcp` HTTP pipeline:
  * 1. POST only (stateless server: GET/DELETE answer 405).
  * 2. Origin validation (DNS rebinding): a browser `Origin` must be ours.
  * 3. Rate limit per IP, before any token work.
  * 4. Bearer token: signature, issuer, expiry, `aud = ${ORIGIN}/mcp` (Better Auth
  *    `requireMcpAuth`); failures get the RFC 9728 `WWW-Authenticate` challenge.
  * 5. The client is known, not disabled, and still granted (the owner can disconnect it).
- * 6. The MCP handler, with the client name for the activity log.
+ * 6. Rate limit per account, so one person's agents cannot crowd out the others.
+ * 7. The MCP handler, with the client name for the activity log.
  *
  * Cookies are never read here (the hooks skip sessions on `/mcp`).
  */
@@ -38,6 +39,7 @@ export type McpEndpointDeps = {
 
 const WINDOW_MS = 60_000;
 export const MCP_REQUESTS_PER_MIN = 300;
+export const MCP_REQUESTS_PER_USER_PER_MIN = 240;
 
 export function jsonRpcError(
 	status: number,
@@ -86,6 +88,20 @@ export function createMcpEndpoint(deps: McpEndpointDeps) {
 				return jsonRpcError(401, 'This client was disconnected. Sign in again to reconnect it.', {
 					'WWW-Authenticate': `Bearer error="invalid_token", error_description="The owner disconnected this client", resource_metadata="${deps.resourceMetadataUrl}"`
 				});
+			}
+			const byUser = deps.checkRateLimit(
+				`mcp:user:${userId}`,
+				MCP_REQUESTS_PER_USER_PER_MIN,
+				WINDOW_MS
+			);
+			if (!byUser.allowed) {
+				return jsonRpcError(
+					429,
+					'Too many requests for this account. Slow down and retry shortly.',
+					{
+						'Retry-After': String(Math.max(1, Math.ceil(byUser.retryAfterMs / 1000)))
+					}
+				);
 			}
 			return deps.handle(verified, { userId, clientId, clientName: client.name });
 		});

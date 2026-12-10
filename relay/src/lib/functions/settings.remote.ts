@@ -15,6 +15,8 @@ export const getSettings = query(async () => {
 	]);
 	return {
 		email: user.email,
+		name: user.name,
+		admin: user.role === 'admin',
 		mcpUrl: `${ORIGIN}/mcp`,
 		passkeys: passkeys.map((key) => ({
 			id: key.id,
